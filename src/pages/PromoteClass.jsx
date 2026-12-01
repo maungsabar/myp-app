@@ -161,6 +161,32 @@ export default function PromoteClass() {
     setSelectedIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
   };
 
+  // Safe helper: uses api.promoteStudents if available, or direct fetch if browser/CDN cached an older api.js
+  const runPromoteRequest = async (payload) => {
+    if (typeof api?.promoteStudents === 'function') {
+      return api.promoteStudents(payload);
+    }
+    const token = localStorage.getItem('authToken');
+    const res = await fetch('/api/students/promote', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify(payload),
+    });
+    if (res.status === 401) {
+      localStorage.removeItem('authToken');
+      window.location.href = '/login';
+      throw new Error('Sesi berakhir, silakan login kembali.');
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || `HTTP ${res.status}`);
+    }
+    return data;
+  };
+
   // ─── Transactional Promotion & Graduation ─────────────────────────
   const handlePromote = async () => {
     if (selectedIds.length === 0) {
@@ -173,7 +199,7 @@ export default function PromoteClass() {
     if (isGradeNine) {
       setSubmitting(true);
       try {
-        await api.promoteStudents({
+        await runPromoteRequest({
           studentIds: selectedIds,
           sourceAcademicYearId: sourceYearObj?.id || null,
           targetAcademicYearId: nextAcademicYear?.id || null,
@@ -220,7 +246,7 @@ export default function PromoteClass() {
 
     setSubmitting(true);
     try {
-      await api.promoteStudents({
+      await runPromoteRequest({
         studentIds: selectedIds,
         sourceAcademicYearId: sourceYearObj?.id || null,
         targetAcademicYearId: nextAcademicYear.id,

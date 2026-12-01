@@ -9,6 +9,9 @@ export default defineConfig({
     allowedHosts: [
       'ib-myp.milbos.net'
     ],
+    headers: {
+      'Cache-Control': 'no-store, no-cache, must-revalidate',
+    },
     proxy: {
       '/api': {
         target: 'http://localhost:3001',
