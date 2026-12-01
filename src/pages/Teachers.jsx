@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
+import { Link } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import DataTable from '../components/shared/DataTable';
 import Modal from '../components/shared/Modal';
@@ -11,7 +12,10 @@ const emptyForm = {
 };
 
 export default function Teachers() {
-  const { teachers, addTeacher, updateTeacher, deleteTeacher, bulkDeleteTeachers, showToast } = useApp();
+  const {
+    teachers, addTeacher, updateTeacher, deleteTeacher, bulkDeleteTeachers,
+    showToast, classes, selectedAcademicYearId, activeYear,
+  } = useApp();
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState({ ...emptyForm });
@@ -19,6 +23,15 @@ export default function Teachers() {
   const [importOpen, setImportOpen] = useState(false);
   const [selectedIds, setSelectedIds] = useState(new Set());
   const [bulkDeleteConfirm, setBulkDeleteConfirm] = useState(false);
+
+  // Daftar kelas dinamis dari database (sesuai tahun ajaran terpilih/aktif)
+  const targetYearId = selectedAcademicYearId || activeYear?.id || null;
+  const availableClasses = useMemo(() => {
+    const filtered = targetYearId
+      ? classes.filter(c => !c.academicYearId || c.academicYearId === targetYearId)
+      : classes;
+    return [...filtered].sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
+  }, [classes, targetYearId]);
 
   const importColumns = [
     { key: 'nip', header: 'NIP', required: true, sample: '198501012010011001' },
@@ -107,7 +120,17 @@ export default function Teachers() {
 
   const inputCls = 'w-full px-3 py-2 text-sm border border-warm-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-400';
   const labelCls = 'block text-sm font-medium text-gray-700 mb-1';
-  const classes = ['7A', '7B', '8A', '8B', '9A', '9B'];
+
+  const getClassHomeroomHolder = (cls) => {
+    if (!cls) return null;
+    if (cls.homeroomTeacherId) {
+      return teachers.find(t => t.id === cls.homeroomTeacherId) || null;
+    }
+    return teachers.find(t => t.role === 'homeroom' && t.homeroom === cls.name) || null;
+  };
+
+  const selectedClassObj = availableClasses.find(c => c.name === form.homeroom) || null;
+  const selectedClassHolder = getClassHomeroomHolder(selectedClassObj);
 
   return (
     <div className="space-y-4">
@@ -163,8 +186,34 @@ export default function Teachers() {
               <label className={labelCls}>Wali Kelas</label>
               <select className={inputCls} value={form.homeroom} onChange={e => setForm(f => ({ ...f, homeroom: e.target.value }))}>
                 <option value="">-- Pilih Kelas --</option>
-                {classes.map(c => <option key={c} value={c}>{c}</option>)}
+                {availableClasses.map(c => {
+                  const holder = getClassHomeroomHolder(c);
+                  const suffixLabel = holder
+                    ? holder.id === editingId
+                      ? ' (Kelas saat ini)'
+                      : ` (Wali: ${holder.name})`
+                    : '';
+                  return (
+                    <option key={c.id} value={c.name}>
+                      {c.name}{suffixLabel}
+                    </option>
+                  );
+                })}
+                {editingId && form.homeroom && !availableClasses.some(c => c.name === form.homeroom) && (
+                  <option value={form.homeroom}>{form.homeroom}</option>
+                )}
               </select>
+              {availableClasses.length === 0 && (
+                <p className="text-xs text-amber-600 mt-1">
+                  Belum ada data kelas di database untuk tahun ajaran ini. Silakan tambahkan terlebih dahulu di menu{' '}
+                  <Link to="/master/kelas" className="underline font-semibold hover:text-amber-700">Data Kelas</Link>.
+                </p>
+              )}
+              {selectedClassHolder && selectedClassHolder.id !== editingId && (
+                <p className="text-xs text-amber-600 mt-1">
+                  Kelas <strong>{form.homeroom}</strong> saat ini diampu oleh <strong>{selectedClassHolder.name}</strong>. Menyimpan akan mengalihkan wali kelas ke guru ini.
+                </p>
+              )}
             </div>
           )}
           <div>

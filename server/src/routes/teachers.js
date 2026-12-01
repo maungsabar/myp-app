@@ -46,9 +46,57 @@ async function createTeacherUser(teacher) {
   }
 }
 
+// Sync Teacher.homeroom <-> Class.homeroomTeacherId for the target/active academic year
+async function syncTeacherHomeroomClass(teacher, academicYearId = null) {
+  let ayId = academicYearId ? Number(academicYearId) : null;
+  if (!ayId) {
+    const activeYear = await prisma.academicYear.findFirst({ where: { isActive: true } });
+    ayId = activeYear?.id || null;
+  }
+
+  // 1. Lepaskan guru ini dari kelas lain di tahun ajaran tersebut
+  const clearWhere = {
+    homeroomTeacherId: teacher.id,
+    ...(ayId ? { academicYearId: ayId } : {}),
+  };
+  if (teacher.role === 'homeroom' && teacher.homeroom) {
+    clearWhere.NOT = { name: teacher.homeroom };
+  }
+  await prisma.class.updateMany({
+    where: clearWhere,
+    data: { homeroomTeacherId: null },
+  });
+
+  // 2. Jika role wali kelas dan memilih kelas, tautkan ke tabel classes
+  if (teacher.role === 'homeroom' && teacher.homeroom) {
+    const targetClass = await prisma.class.findFirst({
+      where: {
+        name: teacher.homeroom,
+        ...(ayId ? { academicYearId: ayId } : {}),
+      },
+    });
+
+    // Kosongkan atribut homeroom pada guru lain yang sebelumnya memegang nama kelas yang sama
+    await prisma.teacher.updateMany({
+      where: {
+        id: { not: teacher.id },
+        homeroom: teacher.homeroom,
+      },
+      data: { homeroom: null },
+    });
+
+    if (targetClass && targetClass.homeroomTeacherId !== teacher.id) {
+      await prisma.class.update({
+        where: { id: targetClass.id },
+        data: { homeroomTeacherId: teacher.id },
+      });
+    }
+  }
+}
+
 router.get('/', async (req, res) => {
   try {
-    const { role, search } = req.query;
+    const { role, search, academicYearId } = req.query;
     const where = {};
     if (role) where.role = role;
     if (search) {
@@ -57,8 +105,29 @@ router.get('/', async (req, res) => {
         { nip: { contains: search } },
       ];
     }
-    const teachers = await prisma.teacher.findMany({ where, orderBy: { name: 'asc' } });
-    res.json(teachers);
+
+    let ayId = academicYearId ? Number(academicYearId) : null;
+    if (!ayId) {
+      const activeYear = await prisma.academicYear.findFirst({ where: { isActive: true } });
+      ayId = activeYear?.id || null;
+    }
+
+    const teachers = await prisma.teacher.findMany({
+      where,
+      include: {
+        homeroomClasses: ayId ? { where: { academicYearId: ayId } } : true,
+      },
+      orderBy: { name: 'asc' },
+    });
+
+    const formatted = teachers.map(({ homeroomClasses, ...t }) => ({
+      ...t,
+      homeroom: t.role === 'homeroom'
+        ? (homeroomClasses?.[0]?.name || t.homeroom || null)
+        : null,
+    }));
+
+    res.json(formatted);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -105,7 +174,20 @@ router.get('/:id', async (req, res) => {
 
 router.post('/', async (req, res) => {
   try {
-    const teacher = await prisma.teacher.create({ data: req.body });
+    const { nip, name, role = 'subject', subject = null, homeroom = null, email = null, academicYearId } = req.body;
+    const normalizedHomeroom = role === 'homeroom' && homeroom ? String(homeroom).trim() : null;
+
+    const teacher = await prisma.teacher.create({
+      data: {
+        nip,
+        name,
+        role,
+        subject,
+        homeroom: normalizedHomeroom,
+        email,
+      },
+    });
+    await syncTeacherHomeroomClass(teacher, academicYearId);
     await createTeacherUser(teacher);
     res.status(201).json(teacher);
   } catch (err) {
@@ -117,13 +199,24 @@ router.post('/bulk', async (req, res) => {
   try {
     const { teachers } = req.body;
     if (!Array.isArray(teachers)) return res.status(400).json({ error: 'Expected array' });
-    const created = await prisma.teacher.createMany({ data: teachers, skipDuplicates: true });
-    // Auto-create user accounts for imported teachers
+    const sanitized = teachers.map(t => ({
+      nip: t.nip,
+      name: t.name,
+      role: t.role || 'subject',
+      subject: t.subject || null,
+      homeroom: t.role === 'homeroom' && t.homeroom ? String(t.homeroom).trim() : null,
+      email: t.email || null,
+    }));
+    const created = await prisma.teacher.createMany({ data: sanitized, skipDuplicates: true });
+    // Auto-create user accounts & sync homeroom for imported teachers
     const allTeachers = await prisma.teacher.findMany({
-      where: { nip: { in: teachers.map(t => t.nip) } },
+      where: { nip: { in: sanitized.map(t => t.nip) } },
     });
     for (const t of allTeachers) {
       await createTeacherUser(t);
+      if (t.role === 'homeroom' && t.homeroom) {
+        await syncTeacherHomeroomClass(t);
+      }
     }
     res.status(201).json({ count: created.count });
   } catch (err) {
@@ -133,10 +226,31 @@ router.post('/bulk', async (req, res) => {
 
 router.put('/:id', async (req, res) => {
   try {
+    const teacherId = Number(req.params.id);
+    const existing = await prisma.teacher.findUnique({ where: { id: teacherId } });
+    if (!existing) return res.status(404).json({ error: 'Teacher not found' });
+
+    const { nip, name, role, subject, homeroom, email, academicYearId } = req.body;
+    const nextRole = role ?? existing.role;
+    const nextHomeroom = nextRole === 'homeroom'
+      ? (homeroom !== undefined ? (homeroom ? String(homeroom).trim() : null) : existing.homeroom)
+      : null;
+
+    const updateData = {
+      ...(nip !== undefined ? { nip } : {}),
+      ...(name !== undefined ? { name } : {}),
+      ...(role !== undefined ? { role: nextRole } : {}),
+      ...(subject !== undefined ? { subject } : {}),
+      homeroom: nextHomeroom,
+      ...(email !== undefined ? { email } : {}),
+    };
+
     const teacher = await prisma.teacher.update({
-      where: { id: Number(req.params.id) },
-      data: req.body,
+      where: { id: teacherId },
+      data: updateData,
     });
+
+    await syncTeacherHomeroomClass(teacher, academicYearId);
 
     // Auto-sync: update corresponding user's role if teacher role changed
     if (req.body.role) {

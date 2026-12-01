@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import { useApp } from '../context/AppContext';
-import { Plus, Users, Layers, Trash2, Edit2, Check, X, Hash, Type, Sparkles } from 'lucide-react';
+import { Plus, Users, Layers, Trash2, Edit2, Check, X, Hash, Type, Sparkles, Filter } from 'lucide-react';
 import DataTable from '../components/shared/DataTable';
 import Modal from '../components/shared/Modal';
 import ConfirmDialog from '../components/shared/ConfirmDialog';
@@ -10,6 +10,7 @@ const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
 export default function Classes() {
   const { classes, setClasses, addClass, updateClass, deleteClass, teachers, students } = useApp();
+  const [selectedGrade, setSelectedGrade] = useState('');
   const [showAddModal, setShowAddModal] = useState(false);
   const [showBulkModal, setShowBulkModal] = useState(false);
   const [editClass, setEditClass] = useState(null);
@@ -18,6 +19,11 @@ export default function Classes() {
   // Bulk form
   const [bulk, setBulk] = useState({ level: 7, type: 'letter', startFrom: 'A', count: 2 });
   const [deleteConfirm, setDeleteConfirm] = useState(null);
+
+  const filteredClasses = useMemo(() => {
+    if (!selectedGrade) return classes;
+    return classes.filter(c => Number(c.level) === Number(selectedGrade));
+  }, [classes, selectedGrade]);
 
   const homeroomTeachers = teachers.filter(t => t.role === 'homeroom');
 
@@ -151,8 +157,15 @@ export default function Classes() {
         {LEVELS.map(level => {
           const levelClasses = classes.filter(c => c.level === level);
           const totalStudents = levelClasses.reduce((sum, c) => sum + getStudentCount(c.name), 0);
+          const isSelected = Number(selectedGrade) === level;
           return (
-            <div key={level} className="bg-white rounded-xl border border-warm-200 shadow-sm p-4 flex items-center gap-4">
+            <div
+              key={level}
+              onClick={() => setSelectedGrade(prev => Number(prev) === level ? '' : String(level))}
+              className={`bg-white rounded-xl border shadow-sm p-4 flex items-center gap-4 cursor-pointer transition-all duration-200
+                ${isSelected ? 'border-primary-500 ring-2 ring-primary-100' : 'border-warm-200 hover:border-primary-300'}`}
+              title={`Klik untuk memfilter Grade ${level}`}
+            >
               <div className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0
                 ${level === 7 ? 'bg-blue-50 text-blue-600' : level === 8 ? 'bg-emerald-50 text-emerald-600' : 'bg-purple-50 text-purple-600'}`}>
                 <Layers size={20} />
@@ -167,11 +180,41 @@ export default function Classes() {
       </div>
 
       <DataTable
-        title="Daftar Kelas"
+        title={selectedGrade ? `Daftar Kelas — Grade ${selectedGrade}` : 'Daftar Kelas'}
         columns={columns}
-        data={classes}
+        data={filteredClasses}
         onEdit={openEdit}
         onDelete={handleDelete}
+        filters={
+          <div className="flex items-center gap-1 bg-warm-100 p-1 rounded-lg border border-warm-200">
+            <Filter size={13} className="text-gray-400 ml-1.5 mr-0.5 hidden sm:block" />
+            <button
+              type="button"
+              onClick={() => setSelectedGrade('')}
+              className={`px-2.5 py-1 text-xs font-medium rounded-md transition-all duration-150 ${
+                !selectedGrade
+                  ? 'bg-primary-600 text-white shadow-sm'
+                  : 'text-gray-600 hover:text-primary-700 hover:bg-white/70'
+              }`}
+            >
+              Semua
+            </button>
+            {LEVELS.map(level => (
+              <button
+                key={level}
+                type="button"
+                onClick={() => setSelectedGrade(String(level))}
+                className={`px-2.5 py-1 text-xs font-medium rounded-md transition-all duration-150 ${
+                  Number(selectedGrade) === level
+                    ? 'bg-primary-600 text-white shadow-sm'
+                    : 'text-gray-600 hover:text-primary-700 hover:bg-white/70'
+                }`}
+              >
+                Grade {level}
+              </button>
+            ))}
+          </div>
+        }
       />
 
       {/* ── Add / Edit Modal ── */}

@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
-import { Bell, Clock, User, Menu, LogOut, ChevronDown, KeyRound } from 'lucide-react';
+import { Clock, User, UserCog, Menu, LogOut, ChevronDown } from 'lucide-react';
 
 const ROLE_LABELS = {
   admin: 'Administrator',
@@ -111,18 +112,38 @@ export default function Header({ onMenuToggle }) {
           </button>
 
           {showDropdown && (
-            <div className="absolute right-0 top-full mt-1 w-56 bg-white rounded-xl border border-warm-200 shadow-lg py-1 animate-fade-in z-50">
+            <div className="absolute right-0 top-full mt-1 w-60 bg-white rounded-xl border border-warm-200 shadow-lg py-1.5 animate-fade-in z-50">
               <div className="px-4 py-2.5 border-b border-warm-100">
                 <p className="text-sm font-semibold text-gray-800 truncate">{currentUser?.name}</p>
                 <p className="text-xs text-gray-400 truncate">{currentUser?.email || currentUser?.username}</p>
               </div>
-              <button
-                onClick={() => { setShowDropdown(false); logout(); }}
-                className="w-full flex items-center gap-2.5 px-4 py-2.5 text-sm text-red-600 hover:bg-red-50 transition-colors duration-150"
-              >
-                <LogOut size={16} />
-                Keluar
-              </button>
+              <div className="py-1">
+                <Link
+                  to="/profil"
+                  onClick={() => setShowDropdown(false)}
+                  className="w-full flex items-center justify-between px-4 py-2 text-sm text-gray-700 hover:bg-primary-50 hover:text-primary-700 transition-colors duration-150"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <UserCog size={16} className="text-primary-600" />
+                    <span>Profil Saya</span>
+                  </span>
+                  {currentUser?.isDefaultPassword && (
+                    <span
+                      className="w-2 h-2 rounded-full bg-amber-400 shrink-0"
+                      title="Masih menggunakan password default"
+                    />
+                  )}
+                </Link>
+              </div>
+              <div className="border-t border-warm-100 pt-1">
+                <button
+                  onClick={() => { setShowDropdown(false); logout(); }}
+                  className="w-full flex items-center gap-2.5 px-4 py-2 text-sm text-red-600 hover:bg-red-50 transition-colors duration-150"
+                >
+                  <LogOut size={16} />
+                  <span>Keluar</span>
+                </button>
+              </div>
             </div>
           )}
         </div>

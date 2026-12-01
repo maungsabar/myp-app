@@ -92,11 +92,20 @@ export default function Attendance() {
     return map;
   }, [homeroomComments, selectedYear, selectedSemester]);
 
-  // Get the homeroom teacher for this class
-  const homeroomTeacher = useMemo(
-    () => teachers.find(t => t.homeroom === selectedClass && t.role === 'homeroom'),
-    [teachers, selectedClass]
-  );
+  // Get the homeroom teacher for this class (prioritize Class relation, fallback to Teacher.homeroom)
+  const homeroomTeacher = useMemo(() => {
+    if (!selectedClass) return null;
+    const cls = classes.find(c => c.name === selectedClass && (!selectedAcademicYearId || c.academicYearId === selectedAcademicYearId))
+      || classes.find(c => c.name === selectedClass);
+    if (cls?.homeroomTeacherId) {
+      const byId = teachers.find(t => t.id === cls.homeroomTeacherId);
+      if (byId) return byId;
+    }
+    if (cls?.homeroomTeacherName) {
+      return { name: cls.homeroomTeacherName };
+    }
+    return teachers.find(t => t.homeroom === selectedClass && t.role === 'homeroom') || null;
+  }, [classes, teachers, selectedClass, selectedAcademicYearId]);
 
   // Get attendance value with local edit override
   const getAttendanceValue = useCallback(

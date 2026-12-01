@@ -7,10 +7,10 @@ const AppContext = createContext();
 // Role-based page access map
 export const ROLE_ACCESS = {
   admin: ['*'], // all pages
-  coordinator: ['/', '/master/mata-pelajaran', '/master/deskriptor', '/master/grade-boundaries', '/laporan/progres-nilai', '/laporan/rapor'],
-  homeroom: ['/', '/akademik/nilai', '/akademik/kehadiran', '/laporan/progres-nilai', '/laporan/rapor'],
-  subject: ['/', '/akademik/nilai'],
-  student: ['/', '/laporan/rapor'],
+  coordinator: ['/', '/profil', '/master/mata-pelajaran', '/master/deskriptor', '/master/grade-boundaries', '/laporan/progres-nilai', '/laporan/rapor'],
+  homeroom: ['/', '/profil', '/akademik/nilai', '/akademik/kehadiran', '/laporan/progres-nilai', '/laporan/rapor'],
+  subject: ['/', '/profil', '/akademik/nilai'],
+  student: ['/', '/profil', '/laporan/rapor'],
 };
 
 export const DEFAULT_COVER_LETTER = {
@@ -131,6 +131,42 @@ export function AppProvider({ children }) {
     setIsAuthenticated(false);
   }, []);
 
+  // ─── Auth: update own profile & sync state ──────────────────────
+  const updateMyProfile = useCallback(async (payload) => {
+    const oldName = currentUser?.name;
+    const result = await api.updateMyProfile(payload);
+    if (result?.token) {
+      setAuthToken(result.token);
+    }
+    if (result?.user) {
+      setCurrentUser(result.user);
+      setUsers(prev => prev.map(u => u.id === result.user.id ? { ...u, ...result.user } : u));
+    }
+    if (result?.teacher) {
+      setTeachers(prev => prev.map(t => t.id === result.teacher.id ? { ...t, ...result.teacher } : t));
+      setClasses(prev => prev.map(c =>
+        c.homeroomTeacherId === result.teacher.id
+          ? { ...c, homeroomTeacherName: result.teacher.name }
+          : c
+      ));
+      if (oldName && result.user?.name && oldName !== result.user.name) {
+        setHomeroomComments(prev => prev.map(hc =>
+          hc.teacherName === oldName ? { ...hc, teacherName: result.user.name } : hc
+        ));
+      }
+    }
+    if (result?.student) {
+      setStudents(prev => prev.map(s => s.id === result.student.id ? { ...s, ...result.student } : s));
+    }
+    return result;
+  }, [currentUser?.name]);
+
+  const changeMyPassword = useCallback(async (currentPassword, newPassword) => {
+    const res = await api.changePassword(currentPassword, newPassword);
+    setCurrentUser(prev => prev ? { ...prev, isDefaultPassword: false } : prev);
+    return res;
+  }, []);
+
   // ─── Load all data from API on mount ──────────────────────────────
   useEffect(() => {
     if (authLoading) return; // Wait for auth check to finish
@@ -227,7 +263,17 @@ export function AppProvider({ children }) {
     api.getStudents({ academicYearId: yearId }).then(data => setStudents(data)).catch(() => {});
     // Re-fetch classes filtered by year
     api.getClasses({ academicYearId: yearId }).then(data => setClasses(data.map(({ homeroomTeacher, ...rest }) => ({ ...rest, homeroomTeacherName: homeroomTeacher?.name || null })))).catch(() => {});
+    // Re-fetch teachers with homeroom synced to selected year
+    api.getTeachers({ academicYearId: yearId }).then(data => setTeachers(data)).catch(() => {});
   }, [selectedAcademicYearId, isAuthenticated]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Helper to keep teachers & classes homeroom assignments in sync across state
+  const syncTeachersAndClasses = useCallback((yearIdOverride) => {
+    const targetYearId = yearIdOverride || selectedAcademicYearId;
+    const params = targetYearId ? { academicYearId: targetYearId } : undefined;
+    api.getTeachers(params).then(data => setTeachers(data)).catch(() => {});
+    api.getClasses(params).then(data => setClasses(data.map(({ homeroomTeacher, ...rest }) => ({ ...rest, homeroomTeacherName: homeroomTeacher?.name || null })))).catch(() => {});
+  }, [selectedAcademicYearId]);
 
   // ─── Safe API wrapper ─────────────────────────────────────────────
   // Calls API, shows error toast on failure. Returns the API response or null.
@@ -277,36 +323,42 @@ export function AppProvider({ children }) {
 
   // Teachers
   const addTeacher = useCallback(async (item) => {
-    const created = await safeApi(() => api.createTeacher(item), 'menambah guru');
+    const payload = selectedAcademicYearId ? { ...item, academicYearId: selectedAcademicYearId } : item;
+    const created = await safeApi(() => api.createTeacher(payload), 'menambah guru');
     if (created) {
       setTeachers(prev => [...prev, created]);
+      syncTeachersAndClasses();
       return created;
     }
     return null;
-  }, [safeApi]);
+  }, [safeApi, selectedAcademicYearId, syncTeachersAndClasses]);
 
   const updateTeacher = useCallback(async (id, updates) => {
-    const result = await safeApi(() => api.updateTeacher(id, updates), 'mengupdate guru');
+    const payload = selectedAcademicYearId ? { ...updates, academicYearId: selectedAcademicYearId } : updates;
+    const result = await safeApi(() => api.updateTeacher(id, payload), 'mengupdate guru');
     if (result) {
-      setTeachers(prev => prev.map(i => i.id === id ? { ...i, ...updates } : i));
+      setTeachers(prev => prev.map(i => i.id === id ? { ...i, ...result } : i));
+      syncTeachersAndClasses();
     }
-  }, [safeApi]);
+  }, [safeApi, selectedAcademicYearId, syncTeachersAndClasses]);
 
   const deleteTeacher = useCallback(async (id) => {
     const result = await safeApi(() => api.deleteTeacher(id), 'menghapus guru');
     if (result) {
       setTeachers(prev => prev.filter(i => i.id !== id));
+      syncTeachersAndClasses();
     }
-  }, [safeApi]);
+  }, [safeApi, syncTeachersAndClasses]);
 
   const bulkDeleteTeachers = useCallback(async (ids) => {
     const result = await safeApi(() => api.bulkDeleteTeachers(ids), 'menghapus guru massal');
     if (result) {
       const idSet = new Set(ids);
       setTeachers(prev => prev.filter(i => !idSet.has(i.id)));
+      syncTeachersAndClasses();
     }
     return result;
-  }, [safeApi]);
+  }, [safeApi, syncTeachersAndClasses]);
 
   // Subjects
   const addSubject = useCallback(async (item) => {
@@ -334,27 +386,37 @@ export function AppProvider({ children }) {
 
   // Classes
   const addClass = useCallback(async (item) => {
-    const created = await safeApi(() => api.createClass(item), 'menambah kelas');
+    const payload = (selectedAcademicYearId && !item.academicYearId)
+      ? { ...item, academicYearId: selectedAcademicYearId }
+      : item;
+    const created = await safeApi(() => api.createClass(payload), 'menambah kelas');
     if (created) {
-      setClasses(prev => [...prev, created]);
-      return created;
+      const { homeroomTeacher, academicYear: _ay, ...rest } = created;
+      const formatted = { ...rest, homeroomTeacherName: homeroomTeacher?.name || null };
+      setClasses(prev => [...prev, formatted]);
+      syncTeachersAndClasses();
+      return formatted;
     }
     return null;
-  }, [safeApi]);
+  }, [safeApi, selectedAcademicYearId, syncTeachersAndClasses]);
 
   const updateClass = useCallback(async (id, updates) => {
     const result = await safeApi(() => api.updateClass(id, updates), 'mengupdate kelas');
     if (result) {
-      setClasses(prev => prev.map(i => i.id === id ? { ...i, ...updates } : i));
+      const { homeroomTeacher, academicYear: _ay, ...rest } = result;
+      const formatted = { ...rest, homeroomTeacherName: homeroomTeacher?.name || null };
+      setClasses(prev => prev.map(i => i.id === id ? { ...i, ...formatted } : i));
+      syncTeachersAndClasses();
     }
-  }, [safeApi]);
+  }, [safeApi, syncTeachersAndClasses]);
 
   const deleteClass = useCallback(async (id) => {
     const result = await safeApi(() => api.deleteClass(id), 'menghapus kelas');
     if (result) {
       setClasses(prev => prev.filter(i => i.id !== id));
+      syncTeachersAndClasses();
     }
-  }, [safeApi]);
+  }, [safeApi, syncTeachersAndClasses]);
 
   // Users
   const addUser = useCallback(async (item) => {
@@ -566,7 +628,7 @@ export function AppProvider({ children }) {
       loading, apiConnected, toast, showToast,
       selectedAcademicYearId, setSelectedAcademicYearId,
       // Auth
-      currentUser, isAuthenticated, authLoading, login, logout,
+      currentUser, setCurrentUser, isAuthenticated, authLoading, login, logout, updateMyProfile, changeMyPassword,
       // Students
       students, addStudent, updateStudent, deleteStudent, bulkDeleteStudents, setStudents,
       // Teachers

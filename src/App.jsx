@@ -27,6 +27,7 @@ import CoverLetter from './pages/CoverLetter';
 import AcademicYear from './pages/AcademicYear';
 import UserManagement from './pages/UserManagement';
 import BackupRestore from './pages/BackupRestore';
+import Profile from './pages/Profile';
 
 // Smart dashboard: admin sees full Dashboard, coordinator sees CoordinatorDashboard
 function SmartDashboard() {
@@ -45,6 +46,7 @@ function App() {
           <Route path="/login" element={<Login />} />
           <Route element={<ProtectedRoute><AppShell /></ProtectedRoute>}>
             <Route path="/" element={<SmartDashboard />} />
+            <Route path="/profil" element={<ProtectedRoute allowedRoles={['/profil']}><Profile /></ProtectedRoute>} />
             <Route path="/master/siswa" element={<ProtectedRoute allowedRoles={['/', '/master/siswa']}><Students /></ProtectedRoute>} />
             <Route path="/master/siswa/naik-kelas" element={<ProtectedRoute allowedRoles={['/', '/master/siswa']}><PromoteClass /></ProtectedRoute>} />
             <Route path="/master/siswa/alumni" element={<ProtectedRoute allowedRoles={['/', '/master/siswa']}><Alumni /></ProtectedRoute>} />

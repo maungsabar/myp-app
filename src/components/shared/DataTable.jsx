@@ -3,7 +3,7 @@ import { useState, useMemo } from 'react';
 
 const ENTRIES_OPTIONS = [10, 25, 50, 100];
 
-export default function DataTable({ columns, data, onEdit, onDelete, onView, title, actions, selectable = false, selectedIds, onSelectionChange, bulkActions }) {
+export default function DataTable({ columns, data, onEdit, onDelete, onView, title, filters, actions, selectable = false, selectedIds, onSelectionChange, bulkActions }) {
   const [search, setSearch] = useState('');
   const [sortCol, setSortCol] = useState(null);
   const [sortDir, setSortDir] = useState('asc');
@@ -100,7 +100,8 @@ export default function DataTable({ columns, data, onEdit, onDelete, onView, tit
       {/* Toolbar */}
       <div className="px-5 py-4 border-b border-warm-200 flex flex-col sm:flex-row sm:items-center gap-3 justify-between">
         {title && <h3 className="text-base font-semibold text-primary-800">{title}</h3>}
-        <div className="flex items-center gap-2 flex-1 sm:justify-end">
+        <div className="flex flex-wrap items-center gap-2 flex-1 sm:justify-end">
+          {filters}
           <div className="relative flex-1 sm:flex-initial sm:w-64">
             <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
             <input
@@ -141,9 +142,9 @@ export default function DataTable({ columns, data, onEdit, onDelete, onView, tit
                   />
                 </th>
               )}
-              {columns.map(col => (
+              {columns.map((col, colIdx) => (
                 <th
-                  key={col.key}
+                  key={`${col.key}-${colIdx}`}
                   onClick={() => col.sortable !== false && handleSort(col.key)}
                   className={`px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider whitespace-nowrap
                     ${col.sortable !== false ? 'cursor-pointer hover:text-primary-600' : ''}`}
@@ -172,8 +173,8 @@ export default function DataTable({ columns, data, onEdit, onDelete, onView, tit
                     />
                   </td>
                 )}
-                {columns.map(col => (
-                  <td key={col.key} className="px-4 py-3 text-gray-700 whitespace-nowrap">
+                {columns.map((col, colIdx) => (
+                  <td key={`${col.key}-${colIdx}`} className="px-4 py-3 text-gray-700 whitespace-nowrap">
                     {col.render ? col.render(row[col.key], row) : row[col.key]}
                   </td>
                 ))}
