@@ -1,10 +1,12 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import DataTable from '../components/shared/DataTable';
 import Modal from '../components/shared/Modal';
 import ConfirmDialog from '../components/shared/ConfirmDialog';
 import ImportModal from '../components/shared/ImportModal';
-import { UserPlus, FileDown, Trash2 } from 'lucide-react';
+import { UserPlus, FileDown, Trash2, ChevronDown, RotateCcw, Filter } from 'lucide-react';
+
+const DEFAULT_GRADES = [7, 8, 9];
 
 const emptyForm = {
   nis: '', name: '', class: '', gender: 'L', birthDate: '', parentEmail: '', status: 'active',
@@ -13,15 +15,67 @@ const emptyForm = {
 export default function Students() {
   const { students, addStudent, updateStudent, deleteStudent, bulkDeleteStudents, showToast, classes, selectedAcademicYearId } = useApp();
 
-  // Daftar nama kelas dinamis dari database, diurutkan berdasarkan level lalu nama
-  const classNames = useMemo(() => {
+  const [filterGrade, setFilterGrade] = useState('');
+  const [filterClass, setFilterClass] = useState('');
+
+  // Kelas pada tahun pelajaran terpilih/aktif, diurutkan berdasarkan level lalu nama
+  const yearClasses = useMemo(() => {
     const filtered = selectedAcademicYearId
       ? classes.filter(c => c.academicYearId === selectedAcademicYearId)
       : classes;
-    return filtered
-      .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name))
-      .map(c => c.name);
+    return [...filtered].sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
   }, [classes, selectedAcademicYearId]);
+
+  // Daftar nama kelas untuk form & validasi impor
+  const classNames = useMemo(() => yearClasses.map(c => c.name), [yearClasses]);
+
+  // Daftar opsi Grade pada dropdown filter
+  const gradeOptions = useMemo(() => {
+    return [...new Set([...DEFAULT_GRADES, ...yearClasses.map(c => Number(c.level)).filter(Boolean)])]
+      .sort((a, b) => a - b);
+  }, [yearClasses]);
+
+  // Daftar opsi Kelas yang muncul sesuai Grade yang dipilih
+  const filteredClassOptions = useMemo(() => {
+    if (!filterGrade) return [];
+    return yearClasses.filter(c => Number(c.level) === Number(filterGrade));
+  }, [yearClasses, filterGrade]);
+
+  // Reset pilihan kelas jika tahun pelajaran berganti dan kelas tersebut tidak ada di daftar baru
+  useEffect(() => {
+    if (filterClass && !filteredClassOptions.some(c => c.name === filterClass)) {
+      setFilterClass('');
+    }
+  }, [filteredClassOptions, filterClass]);
+
+  // Data siswa hasil filter Grade & Kelas
+  const filteredStudents = useMemo(() => {
+    if (!filterGrade) return students;
+    if (filterClass) {
+      return students.filter(s => s.class === filterClass);
+    }
+    const classNamesInGrade = new Set(filteredClassOptions.map(c => c.name));
+    return students.filter(
+      s => classNamesInGrade.has(s.class) || parseInt(s.class, 10) === Number(filterGrade)
+    );
+  }, [students, filterGrade, filterClass, filteredClassOptions]);
+
+  const handleGradeFilterChange = (grade) => {
+    setFilterGrade(grade);
+    setFilterClass('');
+    setSelectedIds(new Set());
+  };
+
+  const handleClassFilterChange = (cls) => {
+    setFilterClass(cls);
+    setSelectedIds(new Set());
+  };
+
+  const handleResetFilter = () => {
+    setFilterGrade('');
+    setFilterClass('');
+    setSelectedIds(new Set());
+  };
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState({ ...emptyForm });
@@ -67,7 +121,7 @@ export default function Students() {
 
   const openAdd = () => {
     setEditingId(null);
-    setForm({ ...emptyForm });
+    setForm({ ...emptyForm, class: filterClass || '' });
     setModalOpen(true);
   };
 
@@ -129,12 +183,87 @@ export default function Students() {
   const inputCls = 'w-full px-3 py-2 text-sm border border-warm-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-400';
   const labelCls = 'block text-sm font-medium text-gray-700 mb-1';
 
+  const filterSelectCls = 'w-full px-3 py-2 text-sm border border-warm-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-400 appearance-none bg-white pr-8 disabled:bg-warm-50 disabled:text-gray-400 disabled:cursor-not-allowed';
+
+  const tableTitle = filterClass
+    ? `Data Siswa — Kelas ${filterClass}`
+    : filterGrade
+      ? `Data Siswa — Grade ${filterGrade}`
+      : 'Data Siswa';
+
   return (
     <div className="space-y-4">
+      {/* Filter Panel: Pilih Grade -> Pilih Kelas */}
+      <div className="bg-white rounded-xl border border-warm-200 shadow-sm p-4">
+        <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+          {/* Step 1: Pilih Grade */}
+          <div className="flex-1 sm:max-w-[210px]">
+            <label className="block text-xs font-medium text-gray-500 mb-1">Pilih Grade</label>
+            <div className="relative">
+              <select
+                value={filterGrade}
+                onChange={e => handleGradeFilterChange(e.target.value)}
+                className={filterSelectCls}
+              >
+                <option value="">Semua Grade</option>
+                {gradeOptions.map(g => (
+                  <option key={g} value={g}>Grade {g}</option>
+                ))}
+              </select>
+              <ChevronDown size={14} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
+            </div>
+          </div>
+
+          {/* Step 2: Pilih Kelas (muncul sesuai Grade yang dipilih) */}
+          <div className="flex-1 sm:max-w-[230px]">
+            <label className={`block text-xs font-medium mb-1 ${filterGrade ? 'text-gray-500' : 'text-gray-400'}`}>
+              Pilih Kelas
+            </label>
+            <div className="relative">
+              <select
+                value={filterClass}
+                onChange={e => handleClassFilterChange(e.target.value)}
+                disabled={!filterGrade}
+                className={filterSelectCls}
+              >
+                <option value="">
+                  {!filterGrade
+                    ? '-- Pilih Grade Terlebih Dahulu --'
+                    : `Semua Kelas Grade ${filterGrade}`}
+                </option>
+                {filteredClassOptions.map(c => (
+                  <option key={c.id} value={c.name}>{c.name}</option>
+                ))}
+              </select>
+              <ChevronDown size={14} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
+            </div>
+          </div>
+
+          {/* Info & Reset Filter */}
+          <div className="flex items-center gap-2 sm:ml-auto pb-0.5">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-warm-100 text-gray-600">
+              <Filter size={12} className="text-primary-600" />
+              {filteredStudents.length} siswa ditampilkan
+            </span>
+            {filterGrade && (
+              <button
+                type="button"
+                onClick={handleResetFilter}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-gray-600 hover:text-primary-700 bg-warm-50 hover:bg-primary-50 border border-warm-200 rounded-lg transition-colors"
+                title="Tampilkan semua siswa"
+              >
+                <RotateCcw size={12} />
+                Reset
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
       <DataTable
-        title="Data Siswa"
+        title={tableTitle}
         columns={columns}
-        data={students}
+        data={filteredStudents}
         onEdit={openEdit}
         onDelete={(row) => setDeleteConfirm(row)}
         selectable

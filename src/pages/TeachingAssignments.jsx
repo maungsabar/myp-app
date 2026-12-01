@@ -2,16 +2,23 @@ import { useState, useMemo, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import api from '../services/api';
 import { BookOpenCheck, ChevronDown, Trash2, Save, CheckCircle2 } from 'lucide-react';
+import TeacherSearchSelect from '../components/shared/TeacherSearchSelect';
 
 const GRADE_OPTIONS = [7, 8, 9];
 
 export default function TeachingAssignments() {
-  const { subjects, teachers, classes, activeYear, getCriteriaCount, getSemesterLabel } = useApp();
+  const { subjects, teachers, classes, selectedAcademicYearId } = useApp();
   const [selectedGrade, setSelectedGrade] = useState('');
   const [selectedClass, setSelectedClass] = useState('');
   const [assignments, setAssignments] = useState([]);
   const [localEdits, setLocalEdits] = useState({});
   const [saveState, setSaveState] = useState('idle');
+
+  // Daftar guru pengajar (non-admin), diurutkan alfabetis
+  const eligibleTeachers = useMemo(
+    () => teachers.filter(t => t.role !== 'admin').sort((a, b) => a.name.localeCompare(b.name)),
+    [teachers]
+  );
 
   // Filter classes by selected grade
   const filteredClasses = useMemo(() => {
@@ -26,17 +33,34 @@ export default function TeachingAssignments() {
     if (!selectedGrade) return [];
     const g = Number(selectedGrade);
     return subjects
-      .filter(s => !s.availableGrades || s.availableGrades.includes(g))
+      .filter(s => {
+        if (!s.availableGrades) return true;
+        let av = s.availableGrades;
+        if (typeof av === 'string') {
+          try { av = JSON.parse(av); } catch { return true; }
+        }
+        if (!Array.isArray(av) || av.length === 0) return true;
+        return av.some(x => Number(x) === g);
+      })
       .sort((a, b) => a.name.localeCompare(b.name));
   }, [subjects, selectedGrade]);
 
-  // Load assignments when class changes
+  // Load assignments when class or selected academic year changes
   useEffect(() => {
     if (!selectedClass) { setAssignments([]); return; }
-    api.getTeachingAssignments(selectedClass)
+    api.getTeachingAssignments(selectedClass, selectedAcademicYearId)
       .then(data => setAssignments(data))
       .catch(err => console.warn(err.message));
-  }, [selectedClass]);
+  }, [selectedClass, selectedAcademicYearId]);
+
+  // Reset selectedClass if switching academic years invalidates it
+  useEffect(() => {
+    if (selectedClass && !filteredClasses.some(c => c.name === selectedClass)) {
+      setSelectedClass('');
+      setAssignments([]);
+      setLocalEdits({});
+    }
+  }, [filteredClasses, selectedClass]);
 
   // Reset on grade change
   const handleGradeChange = (grade) => {
@@ -48,9 +72,7 @@ export default function TeachingAssignments() {
 
   // Get assigned teacher for a subject
   const getAssignedTeacher = (subjectId) => {
-    // Check local edits first
     if (localEdits[subjectId] !== undefined) return localEdits[subjectId];
-    // Check existing assignments
     const found = assignments.find(a => a.subjectId === subjectId);
     return found?.teacherId || '';
   };
@@ -72,7 +94,6 @@ export default function TeachingAssignments() {
       try {
         await api.deleteTeachingAssignment(assignmentId);
         setAssignments(prev => prev.filter(a => a.id !== assignmentId));
-        // Clear local edit too
         setLocalEdits(prev => {
           const next = { ...prev };
           delete next[subjectId];
@@ -82,7 +103,6 @@ export default function TeachingAssignments() {
         console.warn(err.message);
       }
     } else {
-      // Just clear the local edit
       setLocalEdits(prev => {
         const next = { ...prev };
         delete next[subjectId];
@@ -96,21 +116,19 @@ export default function TeachingAssignments() {
     try {
       const entries = Object.entries(localEdits);
       for (const [subjectId, teacherId] of entries) {
-        if (!teacherId) continue; // skip empty selections
-        // Delete existing assignment for this subject in this class first
+        if (!teacherId) continue;
         const existingId = getAssignmentId(Number(subjectId));
         if (existingId) {
           try { await api.deleteTeachingAssignment(existingId); } catch {}
         }
-        // Create new assignment
         await api.assignTeacher({
           className: selectedClass,
           subjectId: Number(subjectId),
           teacherId: Number(teacherId),
+          ...(selectedAcademicYearId ? { academicYearId: selectedAcademicYearId } : {}),
         });
       }
-      // Refresh assignments from API
-      const fresh = await api.getTeachingAssignments(selectedClass);
+      const fresh = await api.getTeachingAssignments(selectedClass, selectedAcademicYearId);
       setAssignments(fresh);
       setLocalEdits({});
       setSaveState('saved');
@@ -186,7 +204,7 @@ export default function TeachingAssignments() {
                 <tr className="bg-primary-700">
                   <th className="px-4 py-3 text-left text-xs font-semibold text-primary-100 w-12">No</th>
                   <th className="px-4 py-3 text-left text-xs font-semibold text-primary-100 min-w-[200px]">Mata Pelajaran</th>
-                  <th className="px-4 py-3 text-left text-xs font-semibold text-primary-100 min-w-[250px]">Guru</th>
+                  <th className="px-4 py-3 text-left text-xs font-semibold text-primary-100 min-w-[280px]">Guru</th>
                   <th className="px-4 py-3 text-center text-xs font-semibold text-primary-100 w-20">Aksi</th>
                 </tr>
               </thead>
@@ -209,25 +227,11 @@ export default function TeachingAssignments() {
                           <div className="text-[11px] text-gray-400 mt-0.5">{subject.category}</div>
                         </td>
                         <td className="px-4 py-3">
-                          <div className="relative">
-                            <select
-                              value={assignedTeacherId}
-                              onChange={e => handleTeacherChange(subject.id, e.target.value)}
-                              className="w-full px-3 py-2 text-sm border border-warm-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-400 appearance-none bg-white pr-8"
-                            >
-                              <option value="">-- Pilih Guru --</option>
-                              {teachers
-                                .filter(t => t.role !== 'admin')
-                                .sort((a, b) => a.name.localeCompare(b.name))
-                                .map(t => {
-                                  const roleLabel = t.role === 'homeroom' ? 'Wali Kelas' : t.role === 'subject' ? 'Guru Mapel' : t.role;
-                                  return (
-                                    <option key={t.id} value={t.id}>{t.name} ({roleLabel})</option>
-                                  );
-                                })}
-                            </select>
-                            <ChevronDown size={14} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
-                          </div>
+                          <TeacherSearchSelect
+                            teachers={eligibleTeachers}
+                            value={assignedTeacherId}
+                            onChange={teacherId => handleTeacherChange(subject.id, teacherId)}
+                          />
                         </td>
                         <td className="px-4 py-3 text-center">
                           {hasAssignment && (

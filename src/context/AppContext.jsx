@@ -290,20 +290,26 @@ export function AppProvider({ children }) {
 
   // Students
   const addStudent = useCallback(async (item) => {
-    const created = await safeApi(() => api.createStudent(item), 'menambah siswa');
+    const payload = (selectedAcademicYearId && !item.academicYearId)
+      ? { ...item, academicYearId: selectedAcademicYearId }
+      : item;
+    const created = await safeApi(() => api.createStudent(payload), 'menambah siswa');
     if (created) {
       setStudents(prev => [...prev, created]);
       return created;
     }
     return null;
-  }, [safeApi]);
+  }, [safeApi, selectedAcademicYearId]);
 
   const updateStudent = useCallback(async (id, updates) => {
-    const result = await safeApi(() => api.updateStudent(id, updates), 'mengupdate siswa');
+    const payload = (selectedAcademicYearId && !updates.academicYearId)
+      ? { ...updates, academicYearId: selectedAcademicYearId }
+      : updates;
+    const result = await safeApi(() => api.updateStudent(id, payload), 'mengupdate siswa');
     if (result) {
-      setStudents(prev => prev.map(i => i.id === id ? { ...i, ...updates } : i));
+      setStudents(prev => prev.map(i => i.id === id ? { ...i, ...result } : i));
     }
-  }, [safeApi]);
+  }, [safeApi, selectedAcademicYearId]);
 
   const deleteStudent = useCallback(async (id) => {
     const result = await safeApi(() => api.deleteStudent(id), 'menghapus siswa');

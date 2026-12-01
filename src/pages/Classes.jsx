@@ -4,6 +4,7 @@ import { Plus, Users, Layers, Trash2, Edit2, Check, X, Hash, Type, Sparkles, Fil
 import DataTable from '../components/shared/DataTable';
 import Modal from '../components/shared/Modal';
 import ConfirmDialog from '../components/shared/ConfirmDialog';
+import TeacherSearchSelect from '../components/shared/TeacherSearchSelect';
 
 const LEVELS = [7, 8, 9];
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
@@ -25,7 +26,10 @@ export default function Classes() {
     return classes.filter(c => Number(c.level) === Number(selectedGrade));
   }, [classes, selectedGrade]);
 
-  const homeroomTeachers = teachers.filter(t => t.role === 'homeroom');
+  const homeroomTeachers = useMemo(
+    () => teachers.filter(t => t.role === 'homeroom').sort((a, b) => a.name.localeCompare(b.name)),
+    [teachers]
+  );
 
   const inputCls = 'w-full px-3 py-2 text-sm border border-warm-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-400';
   const labelCls = 'block text-sm font-medium text-gray-700 mb-1';
@@ -239,10 +243,21 @@ export default function Classes() {
           </div>
           <div>
             <label className={labelCls}>Wali Kelas</label>
-            <select className={inputCls} value={form.homeroomTeacherId || ''} onChange={e => setForm(prev => ({ ...prev, homeroomTeacherId: e.target.value ? Number(e.target.value) : null }))}>
-              <option value="">— Belum ditentukan —</option>
-              {homeroomTeachers.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
-            </select>
+            <TeacherSearchSelect
+              teachers={homeroomTeachers}
+              value={form.homeroomTeacherId || ''}
+              onChange={val => setForm(prev => ({ ...prev, homeroomTeacherId: val ? Number(val) : null }))}
+              placeholder="— Belum ditentukan (Cari Nama / NIP) —"
+              allowClear
+              clearLabel="— Belum ditentukan —"
+              showRoleBadge={false}
+              getExtraBadge={t => {
+                const assignedCls = classes.find(c => c.homeroomTeacherId === t.id);
+                if (!assignedCls) return null;
+                if (editClass && assignedCls.id === editClass.id) return `Kelas ini (${assignedCls.name})`;
+                return `Wali ${assignedCls.name}`;
+              }}
+            />
           </div>
           <div>
             <label className={labelCls}>Kapasitas</label>

@@ -58,7 +58,9 @@ const api = {
   updateStudent: (id, data) => request(`/students/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   deleteStudent: (id) => request(`/students/${id}`, { method: 'DELETE' }),
   bulkDeleteStudents: (ids) => request('/students/bulk-delete', { method: 'POST', body: JSON.stringify({ ids }) }),
-  bulkImportStudents: (students) => request('/students/bulk', { method: 'POST', body: JSON.stringify({ students }) }),
+  bulkImportStudents: (students, academicYearId) =>
+    request('/students/bulk', { method: 'POST', body: JSON.stringify({ students, ...(academicYearId ? { academicYearId } : {}) }) }),
+  promoteStudents: (data) => request('/students/promote', { method: 'POST', body: JSON.stringify(data) }),
 
   // ─── Teachers ──────────────────────────────────────────────────────
   getTeachers: (params) => {
@@ -179,9 +181,12 @@ const api = {
   getDashboardStats: () => request('/dashboard/stats'),
 
   // ─── Teaching Assignments ──────────────────────────────────────────
-  getTeachingAssignments: (className) => {
-    const qs = className ? `?className=${className}` : '';
-    return request(`/teaching-assignments${qs}`);
+  getTeachingAssignments: (className, academicYearId) => {
+    const params = new URLSearchParams();
+    if (className) params.set('className', className);
+    if (academicYearId) params.set('academicYearId', academicYearId);
+    const qs = params.toString();
+    return request(`/teaching-assignments${qs ? '?' + qs : ''}`);
   },
   assignTeacher: (data) =>
     request('/teaching-assignments', { method: 'POST', body: JSON.stringify(data) }),

@@ -28,7 +28,7 @@ function WarningTooltip({ msg }) {
 }
 
 export default function PromoteClass() {
-  const { students, updateStudent, alumni, setAlumni, addAlumni, activeYear, academicYears, classes, selectedAcademicYearId } = useApp();
+  const { students, setStudents, alumni, setAlumni, activeYear, academicYears, classes, selectedAcademicYearId, showToast } = useApp();
 
   // ─── Step 1: Grade selection ───────────────────────────────────────
   const [selectedGrade, setSelectedGrade] = useState('');
@@ -40,6 +40,7 @@ export default function PromoteClass() {
 
   const [selectedIds, setSelectedIds] = useState([]);
   const [successMsg, setSuccessMsg] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
   // All classes for the currently selected academic year
   const sourceClasses = useMemo(() => {
@@ -132,60 +133,118 @@ export default function PromoteClass() {
     [students, sourceClass]
   );
 
+  // Helper: check if student is already registered in nextAcademicYear or graduated
+  const getNextYearRegistration = (student) => {
+    if (!nextAcademicYear || !student?.registrations) return null;
+    return student.registrations.find(r => r.academicYearId === nextAcademicYear.id) || null;
+  };
+
+  const isAlreadyAlumni = (student) => alumni.some(a => a.nis === student.nis);
+
+  const unpromotedStudents = useMemo(() => {
+    if (!sourceClass) return [];
+    if (isGradeNine) {
+      return classStudents.filter(s => !isAlreadyAlumni(s));
+    }
+    return classStudents.filter(s => !getNextYearRegistration(s));
+  }, [classStudents, sourceClass, isGradeNine, nextAcademicYear, alumni]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const toggleAll = (checked) => {
     setSelectedIds(checked ? classStudents.map(s => s.id) : []);
+  };
+
+  const selectUnpromotedOnly = () => {
+    setSelectedIds(unpromotedStudents.map(s => s.id));
   };
 
   const toggleOne = (id) => {
     setSelectedIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
   };
 
-  // ─── Business logic: UNCHANGED ────────────────────────────────────
+  // ─── Transactional Promotion & Graduation ─────────────────────────
   const handlePromote = async () => {
     if (selectedIds.length === 0) {
-      alert('Pilih minimal satu siswa.');
+      showToast('error', 'Pilih minimal satu siswa terlebih dahulu.');
       return;
     }
 
+    const sourceYearObj = academicYears.find(y => y.id === selectedAcademicYearId) || activeYear;
+
     if (isGradeNine) {
-      // Graduate to alumni
-      const graduating = students.filter(s => selectedIds.includes(s.id));
-      const newAlumni = graduating.map(s => ({
-        nis: s.nis,
-        name: s.name,
-        class: s.class,
-        graduationYear: activeYear?.year || '2025/2026',
-        nextSchool: '',
-      }));
-      // Bulk create via API
+      setSubmitting(true);
       try {
-        await api.bulkCreateAlumni(newAlumni);
-        // Refresh alumni from API
-        const refreshed = await api.getAlumni();
-        setAlumni(refreshed);
-      } catch {
-        newAlumni.forEach(a => addAlumni(a));
+        await api.promoteStudents({
+          studentIds: selectedIds,
+          sourceAcademicYearId: sourceYearObj?.id || null,
+          targetAcademicYearId: nextAcademicYear?.id || null,
+          sourceClassName: sourceClass.name,
+          action: 'graduate',
+          graduationYear: sourceYearObj?.year || activeYear?.year || '',
+        });
+
+        const [freshAlumni, freshStudents] = await Promise.all([
+          api.getAlumni(),
+          api.getStudents(selectedAcademicYearId ? { academicYearId: selectedAcademicYearId } : undefined),
+        ]);
+        setAlumni(freshAlumni);
+        setStudents(freshStudents);
+
+        const msg = `${selectedIds.length} siswa kelas ${sourceClass.name} telah diluluskan dan masuk ke data alumni.`;
+        setSuccessMsg(msg);
+        showToast('success', msg);
+        setSelectedIds([]);
+        setTimeout(() => setSuccessMsg(''), 5000);
+      } catch (err) {
+        showToast('error', `Gagal meluluskan siswa: ${err.message}`);
+      } finally {
+        setSubmitting(false);
       }
-      // Mark students as inactive
-      graduating.forEach(s => updateStudent(s.id, { status: 'inactive' }));
-      setSuccessMsg(`${graduating.length} siswa kelas ${sourceClass.name} telah diluluskan dan dipindahkan ke data alumni.`);
-    } else {
-      if (!targetClassId) {
-        alert('Pilih kelas tujuan.');
-        return;
-      }
-      const target = targetClasses.find(c => c.id === Number(targetClassId));
-      if (!target) {
-        alert('Kelas tujuan tidak valid.');
-        return;
-      }
-      const promoting = students.filter(s => selectedIds.includes(s.id));
-      promoting.forEach(s => updateStudent(s.id, { class: target.name }));
-      setSuccessMsg(`${promoting.length} siswa berhasil dinaikkan dari ${sourceClass.name} ke ${target.name}.`);
+      return;
     }
 
-    setSelectedIds([]);
-    setTimeout(() => setSuccessMsg(''), 5000);
+    if (!nextAcademicYear) {
+      showToast('error', 'Tahun pelajaran berikutnya belum tersedia. Silakan buat terlebih dahulu di menu Tahun Pelajaran.');
+      return;
+    }
+
+    if (!targetClassId) {
+      showToast('error', 'Pilih kelas tujuan terlebih dahulu.');
+      return;
+    }
+
+    const target = targetClasses.find(c => c.id === Number(targetClassId));
+    if (!target) {
+      showToast('error', 'Kelas tujuan tidak valid.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      await api.promoteStudents({
+        studentIds: selectedIds,
+        sourceAcademicYearId: sourceYearObj?.id || null,
+        targetAcademicYearId: nextAcademicYear.id,
+        sourceClassName: sourceClass.name,
+        targetClassName: target.name,
+        action: 'promote',
+      });
+
+      // Refresh students for the currently viewed academic year (includes updated registrations)
+      const freshStudents = await api.getStudents(
+        selectedAcademicYearId ? { academicYearId: selectedAcademicYearId } : undefined
+      );
+      setStudents(freshStudents);
+
+      const msg = `${selectedIds.length} siswa berhasil dinaikkan dari ${sourceClass.name} ke ${target.name} (${nextAcademicYear.year}).`;
+      setSuccessMsg(msg);
+      showToast('success', msg);
+      setSelectedIds([]);
+      setTimeout(() => setSuccessMsg(''), 5000);
+    } catch (err) {
+      showToast('error', `Gagal menaikkan kelas siswa: ${err.message}`);
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   // Get the label for the current academic year
@@ -312,16 +371,18 @@ export default function PromoteClass() {
               {isGradeNine ? (
                 <button
                   onClick={handlePromote}
-                  className="px-4 py-2 text-sm font-medium text-white bg-gold-500 hover:bg-gold-400 rounded-lg transition-all duration-200 flex items-center gap-2 w-full justify-center"
+                  disabled={submitting}
+                  className="px-4 py-2 text-sm font-medium text-white bg-gold-500 hover:bg-gold-400 rounded-lg transition-all duration-200 flex items-center gap-2 w-full justify-center disabled:opacity-50"
                 >
-                  <GraduationCap size={16} /> Luluskan ({selectedIds.length})
+                  <GraduationCap size={16} /> {submitting ? 'Memproses...' : `Luluskan (${selectedIds.length})`}
                 </button>
               ) : (
                 <button
                   onClick={handlePromote}
-                  className="px-4 py-2 text-sm font-medium text-white bg-primary-600 hover:bg-primary-700 rounded-lg transition-all duration-200 flex items-center gap-2 w-full justify-center"
+                  disabled={submitting}
+                  className="px-4 py-2 text-sm font-medium text-white bg-primary-600 hover:bg-primary-700 rounded-lg transition-all duration-200 flex items-center gap-2 w-full justify-center disabled:opacity-50"
                 >
-                  <ArrowUpCircle size={16} /> Naikkan ({selectedIds.length})
+                  <ArrowUpCircle size={16} /> {submitting ? 'Memproses...' : `Naikkan (${selectedIds.length})`}
                 </button>
               )}
             </div>
@@ -339,45 +400,82 @@ export default function PromoteClass() {
       {/* Student list */}
       {sourceClass && (
         <div className="bg-white rounded-xl border border-warm-200 shadow-sm overflow-hidden">
-          <div className="px-5 py-4 border-b border-warm-200 flex items-center justify-between">
-            <h3 className="text-base font-semibold text-primary-800">
-              Siswa Kelas {sourceClass.name} ({classStudents.length} siswa)
-            </h3>
-            <label className="flex items-center gap-2 text-sm text-gray-600 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={selectedIds.length === classStudents.length && classStudents.length > 0}
-                onChange={e => toggleAll(e.target.checked)}
-                className="rounded border-warm-300 text-primary-600 focus:ring-primary-500"
-              />
-              Pilih Semua
-            </label>
+          <div className="px-5 py-4 border-b border-warm-200 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-base font-semibold text-primary-800">
+                Siswa Kelas {sourceClass.name} ({classStudents.length} siswa)
+              </h3>
+              {classStudents.length > 0 && unpromotedStudents.length < classStudents.length && (
+                <p className="text-xs text-emerald-600 mt-0.5">
+                  {classStudents.length - unpromotedStudents.length} dari {classStudents.length} siswa sudah diproses untuk tahun berikutnya
+                </p>
+              )}
+            </div>
+
+            <div className="flex items-center gap-3">
+              {unpromotedStudents.length > 0 && unpromotedStudents.length < classStudents.length && (
+                <button
+                  type="button"
+                  onClick={selectUnpromotedOnly}
+                  className="px-2.5 py-1 text-xs font-medium text-primary-700 bg-primary-50 hover:bg-primary-100 rounded-lg transition-colors"
+                >
+                  Pilih yang Belum ({unpromotedStudents.length})
+                </button>
+              )}
+              <label className="flex items-center gap-2 text-sm text-gray-600 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={selectedIds.length === classStudents.length && classStudents.length > 0}
+                  onChange={e => toggleAll(e.target.checked)}
+                  className="rounded border-warm-300 text-primary-600 focus:ring-primary-500"
+                />
+                Pilih Semua
+              </label>
+            </div>
           </div>
 
           {classStudents.length === 0 ? (
             <div className="px-5 py-12 text-center text-gray-400 text-sm">Tidak ada siswa aktif di kelas ini.</div>
           ) : (
             <div className="divide-y divide-warm-100">
-              {classStudents.map(student => (
-                <label
-                  key={student.id}
-                  className="flex items-center gap-3 px-5 py-3 hover:bg-warm-50/50 cursor-pointer transition-colors duration-150"
-                >
-                  <input
-                    type="checkbox"
-                    checked={selectedIds.includes(student.id)}
-                    onChange={() => toggleOne(student.id)}
-                    className="rounded border-warm-300 text-primary-600 focus:ring-primary-500"
-                  />
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-gray-800 truncate">{student.name}</p>
-                    <p className="text-xs text-gray-400">NISN: {student.nis}</p>
-                  </div>
-                  <span className={`inline-flex items-center px-2.5 py-0.5 text-xs font-medium rounded-full whitespace-nowrap shrink-0 ${student.gender === 'L' ? 'bg-blue-50 text-blue-700' : 'bg-pink-50 text-pink-700'}`}>
-                    {student.gender === 'L' ? 'Laki-laki' : 'Perempuan'}
-                  </span>
-                </label>
-              ))}
+              {classStudents.map(student => {
+                const nextReg = getNextYearRegistration(student);
+                const graduated = isGradeNine && isAlreadyAlumni(student);
+                return (
+                  <label
+                    key={student.id}
+                    className="flex items-center gap-3 px-5 py-3 hover:bg-warm-50/50 cursor-pointer transition-colors duration-150"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={selectedIds.includes(student.id)}
+                      onChange={() => toggleOne(student.id)}
+                      className="rounded border-warm-300 text-primary-600 focus:ring-primary-500"
+                    />
+                    <div className="flex-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-sm font-medium text-gray-800 truncate">{student.name}</p>
+                        {nextReg && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
+                            <CheckCircle2 size={11} />
+                            Terdaftar di {nextReg.className} ({nextAcademicYear?.year})
+                          </span>
+                        )}
+                        {graduated && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold rounded-full bg-gold-50 text-gold-700 border border-gold-200 whitespace-nowrap">
+                            <GraduationCap size={11} />
+                            Sudah Lulus (Alumni)
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-gray-400">NISN: {student.nis}</p>
+                    </div>
+                    <span className={`inline-flex items-center px-2.5 py-0.5 text-xs font-medium rounded-full whitespace-nowrap shrink-0 ${student.gender === 'L' ? 'bg-blue-50 text-blue-700' : 'bg-pink-50 text-pink-700'}`}>
+                      {student.gender === 'L' ? 'Laki-laki' : 'Perempuan'}
+                    </span>
+                  </label>
+                );
+              })}
             </div>
           )}
         </div>

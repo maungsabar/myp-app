@@ -7,7 +7,7 @@ import Modal from '../components/shared/Modal';
 import ConfirmDialog from '../components/shared/ConfirmDialog';
 
 export default function AcademicYear() {
-  const { academicYears, setAcademicYears, showToast } = useApp();
+  const { academicYears, setAcademicYears, showToast, setSelectedAcademicYearId } = useApp();
   const [showModal, setShowModal] = useState(false);
   const [form, setForm] = useState({ year: '', semesters: [1, 2] });
   const [deleteConfirm, setDeleteConfirm] = useState(null);
@@ -17,16 +17,34 @@ export default function AcademicYear() {
     try {
       const created = await api.createAcademicYear({ year: form.year, activeSemester: 1, isActive: false });
       setAcademicYears(prev => [...prev, created]);
-    } catch {
-      setAcademicYears(prev => [...prev, { id: Date.now(), year: form.year, semesters: form.semesters, activeSemester: 1 }]);
+      showToast('success', `Tahun pelajaran "${form.year}" berhasil ditambahkan.`);
+    } catch (err) {
+      showToast('error', `Gagal menambah tahun pelajaran: ${err.message}`);
     }
     setShowModal(false);
     setForm({ year: '', semesters: [1, 2] });
   };
 
   const setActive = async (id) => {
-    setAcademicYears(prev => prev.map(y => ({ ...y, isActive: y.id === id })));
-    try { await api.setActiveAcademicYear(id); } catch (err) { console.warn(err.message); }
+    try {
+      const updated = await api.setActiveAcademicYear(id);
+      setAcademicYears(prev => prev.map(y => ({ ...y, isActive: y.id === id, ...(y.id === id ? updated : {}) })));
+      setSelectedAcademicYearId(id);
+      showToast('success', `Tahun pelajaran "${updated.year}" diaktifkan.`);
+    } catch (err) {
+      showToast('error', `Gagal mengaktifkan tahun pelajaran: ${err.message}`);
+    }
+  };
+
+  const handleSemesterChange = async (row, semester) => {
+    if (row.activeSemester === semester) return;
+    try {
+      const updated = await api.updateAcademicYear(row.id, { activeSemester: semester });
+      setAcademicYears(prev => prev.map(y => y.id === row.id ? { ...y, ...updated } : y));
+      showToast('success', `Semester aktif untuk ${row.year} diubah ke Semester ${semester} (${semester === 1 ? 'Ganjil' : 'Genap'}).`);
+    } catch (err) {
+      showToast('error', `Gagal mengubah semester: ${err.message}`);
+    }
   };
 
   const handleDelete = (row) => {
@@ -38,7 +56,32 @@ export default function AcademicYear() {
     { key: 'year', label: 'Tahun Pelajaran' },
     {
       key: 'activeSemester', label: 'Semester Aktif',
-      render: (v) => <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-primary-50 text-primary-700">Semester {v}</span>
+      render: (v, row) => (
+        <div className="inline-flex items-center gap-1 bg-warm-100 p-0.5 rounded-lg border border-warm-200">
+          <button
+            type="button"
+            onClick={() => handleSemesterChange(row, 1)}
+            className={`px-2.5 py-1 text-xs font-medium rounded-md transition-all ${
+              v === 1
+                ? 'bg-primary-600 text-white shadow-xs'
+                : 'text-gray-600 hover:text-primary-700 hover:bg-white/70'
+            }`}
+          >
+            1 (Ganjil)
+          </button>
+          <button
+            type="button"
+            onClick={() => handleSemesterChange(row, 2)}
+            className={`px-2.5 py-1 text-xs font-medium rounded-md transition-all ${
+              v === 2
+                ? 'bg-primary-600 text-white shadow-xs'
+                : 'text-gray-600 hover:text-primary-700 hover:bg-white/70'
+            }`}
+          >
+            2 (Genap)
+          </button>
+        </div>
+      ),
     },
     {
       key: 'isActive', label: 'Status',
