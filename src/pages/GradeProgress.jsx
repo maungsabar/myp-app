@@ -1,19 +1,11 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useApp } from '../context/AppContext';
 import api from '../services/api';
-import { BarChart3, ChevronDown, Users, BookOpen, Lock } from 'lucide-react';
+import { BarChart3, ChevronDown, Users, BookOpen, Lock, AlertCircle, RotateCcw } from 'lucide-react';
 
-const GRADE_OPTIONS = [7, 8, 9];
+const DEFAULT_GRADES = [7, 8, 9];
 
-// Animated progress bar component
-function ProgressBar({ percent, color = 'primary' }) {
-  const colorMap = {
-    primary: 'bg-primary-500',
-    emerald: 'bg-emerald-500',
-    amber: 'bg-amber-400',
-    red: 'bg-red-400',
-  };
-
+function ProgressBar({ percent }) {
   const barColor = percent >= 75 ? 'bg-emerald-500' : percent >= 50 ? 'bg-primary-500' : percent >= 25 ? 'bg-amber-400' : 'bg-red-400';
   const textColor = percent >= 75 ? 'text-emerald-600' : percent >= 50 ? 'text-primary-600' : percent >= 25 ? 'text-amber-600' : 'text-red-500';
 
@@ -31,64 +23,113 @@ function ProgressBar({ percent, color = 'primary' }) {
 }
 
 export default function GradeProgress() {
-  const { academicYears, selectedAcademicYearId, getSemesterLabel, currentUser } = useApp();
+  const { classes, academicYears, selectedAcademicYearId, getSemesterLabel, currentUser } = useApp();
   const [selectedGrade, setSelectedGrade] = useState('');
   const [selectedClass, setSelectedClass] = useState('');
   const [data, setData] = useState({ classes: [], year: '' });
   const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
   const [myHomeroomClass, setMyHomeroomClass] = useState(null);
+  const [homeroomLoaded, setHomeroomLoaded] = useState(false);
 
   const isHomeroom = currentUser?.role === 'homeroom';
+  const activeYear = academicYears.find(y => y.id === selectedAcademicYearId) || academicYears.find(y => y.isActive);
+  const targetYearId = selectedAcademicYearId || activeYear?.id || null;
 
-  // Untuk wali kelas: fetch kelas yang ditetapkan admin dan auto-set filter
+  // Daftar kelas dinamis dari state database (sesuai tahun pelajaran terpilih)
+  const yearClasses = useMemo(() => {
+    const filtered = targetYearId
+      ? classes.filter(c => !c.academicYearId || c.academicYearId === targetYearId)
+      : classes;
+    return [...filtered].sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
+  }, [classes, targetYearId]);
+
+  const gradeOptions = useMemo(() => {
+    return [...new Set([...DEFAULT_GRADES, ...yearClasses.map(c => Number(c.level)).filter(Boolean)])]
+      .sort((a, b) => a - b);
+  }, [yearClasses]);
+
+  const classOptions = useMemo(() => {
+    if (!selectedGrade) return [];
+    return yearClasses.filter(c => Number(c.level) === Number(selectedGrade));
+  }, [yearClasses, selectedGrade]);
+
+  // Reset selectedClass jika tahun pelajaran berganti dan kelas tidak lagi tersedia
   useEffect(() => {
-    if (!isHomeroom || !currentUser?.name) return;
+    if (!isHomeroom && selectedClass && !classOptions.some(c => c.name === selectedClass)) {
+      setSelectedClass('');
+    }
+  }, [classOptions, selectedClass, isHomeroom]);
+
+  // Untuk wali kelas: ambil kelas wali yang ditetapkan admin
+  useEffect(() => {
+    if (!isHomeroom || !currentUser?.name) {
+      setHomeroomLoaded(true);
+      return;
+    }
+    setHomeroomLoaded(false);
     api.getMyTeacher()
       .then(t => {
         if (t?.homeroom) {
           setMyHomeroomClass(t.homeroom);
-          // Auto-set filter ke kelas wali kelas
           setSelectedClass(t.homeroom);
-          const level = String(parseInt(t.homeroom));
-          setSelectedGrade(level);
+          const level = parseInt(t.homeroom, 10);
+          if (!isNaN(level)) setSelectedGrade(String(level));
+        } else {
+          setMyHomeroomClass(null);
         }
       })
-      .catch(() => {});
-  }, [isHomeroom, currentUser?.name]); // eslint-disable-line react-hooks/exhaustive-deps
+      .catch(() => setMyHomeroomClass(null))
+      .finally(() => setHomeroomLoaded(true));
+  }, [isHomeroom, currentUser?.name]);
 
-  const activeYear = academicYears.find(y => y.id === selectedAcademicYearId) || academicYears.find(y => y.isActive);
-  const availableClasses = data.classes
-    .filter(c => !selectedGrade || c.level === Number(selectedGrade))
-    .map(c => c.className);
+  // Fetch data progres nilai untuk tahun & semester terpilih
+  const fetchProgress = () => {
+    if (!targetYearId) return;
+    if (isHomeroom) {
+      if (!homeroomLoaded) return;
+      if (!myHomeroomClass) {
+        setData({ classes: [], year: '' });
+        return;
+      }
+    }
 
-  // Fetch data when filters change
-  useEffect(() => {
-    if (!selectedAcademicYearId) return;
-    // Untuk homeroom: tunggu sampai kelas terambil sebelum fetch
-    if (isHomeroom && !selectedClass) return;
     setLoading(true);
-    const params = { academicYearId: selectedAcademicYearId };
-    if (selectedGrade) params.level = selectedGrade;
-    if (selectedClass) params.className = selectedClass;
+    setErrorMsg('');
+    const params = {
+      academicYearId: targetYearId,
+      ...(activeYear?.activeSemester ? { semester: activeYear.activeSemester } : {}),
+      ...(isHomeroom && myHomeroomClass ? { className: myHomeroomClass } : {}),
+    };
 
     api.getGradeProgress(params)
-      .then(d => setData(d))
-      .catch(() => setData({ classes: [], year: '' }))
+      .then(d => setData(d || { classes: [], year: '' }))
+      .catch(err => {
+        setErrorMsg(err.message || 'Gagal memuat data progres nilai.');
+        setData({ classes: [], year: '' });
+      })
       .finally(() => setLoading(false));
-  }, [selectedAcademicYearId, selectedGrade, selectedClass, isHomeroom]);
+  };
 
-  // Reset class when grade changes
+  useEffect(() => {
+    fetchProgress();
+  }, [targetYearId, activeYear?.activeSemester, isHomeroom, homeroomLoaded, myHomeroomClass]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const handleGradeChange = (grade) => {
     setSelectedGrade(grade);
     setSelectedClass('');
   };
 
   const isSpecificClass = !!selectedClass;
-  const filteredClasses = selectedClass
-    ? data.classes.filter(c => c.className === selectedClass)
-    : selectedGrade
-      ? data.classes.filter(c => c.level === Number(selectedGrade))
-      : data.classes;
+  const filteredClasses = useMemo(() => {
+    if (selectedClass) {
+      return data.classes.filter(c => c.className === selectedClass);
+    }
+    if (selectedGrade) {
+      return data.classes.filter(c => Number(c.level) === Number(selectedGrade));
+    }
+    return data.classes;
+  }, [data.classes, selectedGrade, selectedClass]);
 
   return (
     <div className="space-y-6">
@@ -110,7 +151,7 @@ export default function GradeProgress() {
       {!isHomeroom ? (
         <div className="bg-white rounded-xl border border-warm-200 shadow-sm p-4">
           <div className="flex flex-col sm:flex-row sm:items-end gap-3">
-            <div className="flex-1 max-w-[180px]">
+            <div className="flex-1 max-w-[190px]">
               <label className="block text-xs font-medium text-gray-500 mb-1">Tingkat</label>
               <div className="relative">
                 <select
@@ -119,38 +160,43 @@ export default function GradeProgress() {
                   className="w-full px-3 py-2 text-sm border border-warm-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-400 appearance-none bg-white pr-8"
                 >
                   <option value="">Semua Tingkat</option>
-                  {GRADE_OPTIONS.map(g => (
-                    <option key={g} value={g}>Kelas {g}</option>
+                  {gradeOptions.map(g => (
+                    <option key={g} value={g}>Grade {g}</option>
                   ))}
                 </select>
                 <ChevronDown size={14} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
               </div>
             </div>
-            <div className="flex-1 max-w-[180px]">
-              <label className="block text-xs font-medium text-gray-500 mb-1">Kelas</label>
+
+            <div className="flex-1 max-w-[210px]">
+              <label className={`block text-xs font-medium mb-1 ${selectedGrade ? 'text-gray-500' : 'text-gray-400'}`}>
+                Kelas
+              </label>
               <div className="relative">
                 <select
                   value={selectedClass}
                   onChange={e => setSelectedClass(e.target.value)}
                   disabled={!selectedGrade}
-                  className="w-full px-3 py-2 text-sm border border-warm-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-400 appearance-none bg-white pr-8 disabled:opacity-50"
+                  className="w-full px-3 py-2 text-sm border border-warm-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-400 appearance-none bg-white pr-8 disabled:bg-warm-50 disabled:text-gray-400 disabled:cursor-not-allowed"
                 >
-                  <option value="">Semua Kelas</option>
-                  {data.classes
-                    .filter(c => !selectedGrade || c.level === Number(selectedGrade))
-                    .map(c => (
-                      <option key={c.className} value={c.className}>{c.className}</option>
-                    ))
-                  }
+                  <option value="">
+                    {!selectedGrade ? '-- Pilih Tingkat Dulu --' : `Semua Kelas Grade ${selectedGrade}`}
+                  </option>
+                  {classOptions.map(c => (
+                    <option key={c.id} value={c.name}>{c.name}</option>
+                  ))}
                 </select>
                 <ChevronDown size={14} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
               </div>
             </div>
-            {selectedClass && (
+
+            {(selectedGrade || selectedClass) && (
               <button
-                onClick={() => setSelectedClass('')}
-                className="px-3 py-2 text-xs font-medium text-gray-500 bg-warm-100 hover:bg-warm-200 rounded-lg transition-all duration-200"
+                type="button"
+                onClick={() => { setSelectedGrade(''); setSelectedClass(''); }}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-gray-600 bg-warm-100 hover:bg-warm-200 rounded-lg transition-all duration-200"
               >
+                <RotateCcw size={12} />
                 Tampilkan Semua
               </button>
             )}
@@ -163,9 +209,26 @@ export default function GradeProgress() {
             <Lock size={14} className="text-primary-400 shrink-0" />
             <span className="text-xs text-gray-500">Menampilkan progres nilai untuk kelas wali Anda:</span>
             <span className="px-2.5 py-1 bg-primary-100 text-primary-700 text-xs font-bold rounded-lg">
-              {myHomeroomClass || 'Memuat...'}
+              {!homeroomLoaded ? 'Memuat...' : (myHomeroomClass || 'Belum ditetapkan')}
             </span>
           </div>
+        </div>
+      )}
+
+      {/* Error State */}
+      {!loading && errorMsg && (
+        <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center justify-between gap-3 text-red-700 text-sm">
+          <div className="flex items-center gap-2.5">
+            <AlertCircle size={18} className="shrink-0" />
+            <span>{errorMsg}</span>
+          </div>
+          <button
+            type="button"
+            onClick={fetchProgress}
+            className="px-3 py-1.5 text-xs font-semibold bg-white border border-red-200 hover:bg-red-100 rounded-lg transition-colors shrink-0"
+          >
+            Coba Lagi
+          </button>
         </div>
       )}
 
@@ -176,19 +239,26 @@ export default function GradeProgress() {
         </div>
       )}
 
-      {/* Content */}
-      {!loading && filteredClasses.length === 0 && (
+      {/* Empty State */}
+      {!loading && !errorMsg && filteredClasses.length === 0 && (
         <div className="bg-white rounded-xl border border-warm-200 shadow-sm p-12 text-center text-gray-400">
           <BarChart3 size={40} className="mx-auto mb-3 text-gray-200" />
-          <p className="text-sm">Belum ada data progres untuk filter yang dipilih.</p>
+          <p className="text-sm">
+            {isHomeroom && homeroomLoaded && !myHomeroomClass
+              ? 'Anda belum ditetapkan sebagai wali kelas pada tahun pelajaran ini.'
+              : 'Belum ada data progres untuk filter yang dipilih.'}
+          </p>
         </div>
       )}
 
-      {!loading && filteredClasses.length > 0 && !isSpecificClass && (
+      {!loading && !errorMsg && filteredClasses.length > 0 && !isSpecificClass && (
         /* ── All Classes View ── */
         <div className="bg-white rounded-xl border border-warm-200 shadow-sm overflow-hidden">
-          <div className="px-5 py-4 border-b border-warm-200">
-            <h3 className="text-sm font-semibold text-gray-700">Progres Nilai Per Kelas</h3>
+          <div className="px-5 py-4 border-b border-warm-200 flex items-center justify-between">
+            <h3 className="text-sm font-semibold text-gray-700">
+              {selectedGrade ? `Progres Nilai — Grade ${selectedGrade}` : 'Progres Nilai Per Kelas'}
+            </h3>
+            <span className="text-xs text-gray-400">Klik baris kelas untuk melihat rincian per mata pelajaran</span>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
@@ -203,7 +273,15 @@ export default function GradeProgress() {
               </thead>
               <tbody className="divide-y divide-warm-100">
                 {filteredClasses.map((cls, idx) => (
-                  <tr key={cls.className} className="hover:bg-warm-50/50 transition-colors">
+                  <tr
+                    key={cls.className}
+                    onClick={() => {
+                      setSelectedGrade(String(cls.level));
+                      setSelectedClass(cls.className);
+                    }}
+                    className="hover:bg-warm-50/70 transition-colors cursor-pointer"
+                    title={`Lihat rincian mata pelajaran kelas ${cls.className}`}
+                  >
                     <td className="px-4 py-3 text-gray-400 text-xs">{idx + 1}</td>
                     <td className="px-4 py-3">
                       <span className="font-semibold text-primary-700">{cls.className}</span>
@@ -226,7 +304,7 @@ export default function GradeProgress() {
         </div>
       )}
 
-      {!loading && filteredClasses.length > 0 && isSpecificClass && (
+      {!loading && !errorMsg && filteredClasses.length > 0 && isSpecificClass && (
         /* ── Specific Class View ── */
         filteredClasses.map(cls => (
           <div key={cls.className} className="bg-white rounded-xl border border-warm-200 shadow-sm overflow-hidden">
