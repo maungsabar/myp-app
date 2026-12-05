@@ -1,17 +1,8 @@
 import { Router } from 'express';
 import { prisma } from '../db.js';
+import { isSubjectAvailable, findSubjectsWithSemesters } from '../utils/gradeHelpers.js';
 
 const router = Router();
-
-function isSubjectAvailableForLevel(subject, level) {
-  if (!subject.availableGrades) return true;
-  let av = subject.availableGrades;
-  if (typeof av === 'string') {
-    try { av = JSON.parse(av); } catch { return true; }
-  }
-  if (!Array.isArray(av) || av.length === 0) return true;
-  return av.some(g => Number(g) === Number(level));
-}
 
 // GET /api/grade-progress?academicYearId=X&level=7&className=7A&semester=1
 router.get('/', async (req, res) => {
@@ -44,7 +35,7 @@ router.get('/', async (req, res) => {
         include: { homeroomTeacher: true },
         orderBy: [{ level: 'asc' }, { name: 'asc' }],
       }),
-      prisma.subject.findMany({ orderBy: { name: 'asc' } }),
+      findSubjectsWithSemesters(prisma, { orderBy: { name: 'asc' } }),
       prisma.studentAcademicYear.findMany({
         where: { academicYearId: ayId, status: 'active' },
         include: { student: true },
@@ -83,7 +74,9 @@ router.get('/', async (req, res) => {
       const totalStudents = classStudents.length;
       const studentIdSet = new Set(classStudents.map(s => s.id));
 
-      const classSubjects = subjects.filter(sub => isSubjectAvailableForLevel(sub, cls.level));
+      const classSubjects = subjects.filter(sub =>
+        isSubjectAvailable(sub, { gradeLevel: cls.level, semester: targetSemester })
+      );
       const totalSubjects = classSubjects.length;
       const classSubjectIdSet = new Set(classSubjects.map(s => s.id));
 

@@ -7,12 +7,27 @@ import TeacherSearchSelect from '../components/shared/TeacherSearchSelect';
 const GRADE_OPTIONS = [7, 8, 9];
 
 export default function TeachingAssignments() {
-  const { subjects, teachers, classes, selectedAcademicYearId } = useApp();
+  const {
+    subjects,
+    teachers,
+    classes,
+    academicYears,
+    activeYear,
+    selectedAcademicYearId,
+    getSemesterLabel,
+    isSubjectAvailable,
+  } = useApp();
   const [selectedGrade, setSelectedGrade] = useState('');
   const [selectedClass, setSelectedClass] = useState('');
   const [assignments, setAssignments] = useState([]);
   const [localEdits, setLocalEdits] = useState({});
   const [saveState, setSaveState] = useState('idle');
+
+  const selectedYearObj = useMemo(
+    () => academicYears.find(y => y.id === selectedAcademicYearId) || activeYear || null,
+    [academicYears, selectedAcademicYearId, activeYear]
+  );
+  const targetSemester = selectedYearObj?.activeSemester || 1;
 
   // Daftar guru pengajar (non-admin), diurutkan alfabetis
   const eligibleTeachers = useMemo(
@@ -28,22 +43,14 @@ export default function TeachingAssignments() {
       .sort((a, b) => a.name.localeCompare(b.name));
   }, [classes, selectedGrade]);
 
-  // Filter subjects available for the selected grade
+  // Filter subjects available for the selected grade AND active semester of selected year
   const filteredSubjects = useMemo(() => {
     if (!selectedGrade) return [];
     const g = Number(selectedGrade);
     return subjects
-      .filter(s => {
-        if (!s.availableGrades) return true;
-        let av = s.availableGrades;
-        if (typeof av === 'string') {
-          try { av = JSON.parse(av); } catch { return true; }
-        }
-        if (!Array.isArray(av) || av.length === 0) return true;
-        return av.some(x => Number(x) === g);
-      })
+      .filter(s => isSubjectAvailable(s, { gradeLevel: g, semester: targetSemester }))
       .sort((a, b) => a.name.localeCompare(b.name));
-  }, [subjects, selectedGrade]);
+  }, [subjects, selectedGrade, targetSemester, isSubjectAvailable]);
 
   // Load assignments when class or selected academic year changes
   useEffect(() => {
@@ -149,7 +156,14 @@ export default function TeachingAssignments() {
         </div>
         <div>
           <h1 className="text-xl font-bold text-primary-900">Mengajar</h1>
-          <p className="text-sm text-gray-500">Atur guru pengajar mata pelajaran per kelas</p>
+          <p className="text-sm text-gray-500">
+            Atur guru pengajar mata pelajaran per kelas
+            {selectedYearObj && (
+              <span className="text-gray-400">
+                {' '}— {selectedYearObj.year} · {getSemesterLabel(selectedYearObj, targetSemester)}
+              </span>
+            )}
+          </p>
         </div>
       </div>
 

@@ -379,7 +379,7 @@ export function AppProvider({ children }) {
   const updateSubject = useCallback(async (id, updates) => {
     const result = await safeApi(() => api.updateSubject(id, updates), 'mengupdate mata pelajaran');
     if (result) {
-      setSubjects(prev => prev.map(i => i.id === id ? { ...i, ...updates } : i));
+      setSubjects(prev => prev.map(i => i.id === id ? { ...i, ...result } : i));
     }
   }, [safeApi]);
 
@@ -669,10 +669,15 @@ export function AppProvider({ children }) {
       getScaledBoundaries: data.getScaledBoundaries,
       ALL_CRITERIA: data.ALL_CRITERIA,
       CRITERIA_GRADE_LEVELS: data.CRITERIA_GRADE_LEVELS,
+      ALL_SEMESTERS: data.ALL_SEMESTERS,
       GRADE_LEVELS: data.GRADE_LEVELS,
       ACHIEVEMENT_LEVELS: data.ACHIEVEMENT_LEVELS,
       getGradeLevelKey: data.getGradeLevelKey,
       getSemesterLabel: data.getSemesterLabel,
+      parseJsonIntArray: data.parseJsonIntArray,
+      isSubjectAvailableForGrade: data.isSubjectAvailableForGrade,
+      isSubjectAvailableForSemester: data.isSubjectAvailableForSemester,
+      isSubjectAvailable: data.isSubjectAvailable,
       // Learner Profiles & Logo
       learnerProfiles, setLearnerProfiles: saveLearnerProfiles,
       ibProfileLogo, setIbProfileLogo: saveIbProfileLogo,

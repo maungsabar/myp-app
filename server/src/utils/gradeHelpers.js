@@ -55,3 +55,131 @@ export function getCriteriaCount(subject, gradeLevel) {
   if (subject.criteriaCount != null) return subject.criteriaCount;
   return 4;
 }
+
+export function parseJsonIntArray(raw) {
+  if (raw == null) return null;
+  let arr = raw;
+  if (typeof arr === 'string') {
+    try { arr = JSON.parse(arr); } catch { return null; }
+  }
+  if (!Array.isArray(arr) || arr.length === 0) return null;
+  const nums = arr.map(Number).filter(n => !Number.isNaN(n));
+  return nums.length > 0 ? nums : null;
+}
+
+export function isSubjectAvailableForGrade(subject, gradeLevel) {
+  if (!subject || gradeLevel == null || gradeLevel === '') return true;
+  const g = Number(gradeLevel);
+  if (Number.isNaN(g)) return true;
+  const grades = parseJsonIntArray(subject.availableGrades);
+  if (!grades) return true;
+  return grades.includes(g);
+}
+
+export function isSubjectAvailableForSemester(subject, semester) {
+  if (!subject || semester == null || semester === '') return true;
+  const s = Number(semester);
+  if (Number.isNaN(s)) return true;
+  const semesters = parseJsonIntArray(subject.availableSemesters);
+  if (!semesters) return true;
+  return semesters.includes(s);
+}
+
+export function isSubjectAvailable(subject, { gradeLevel = null, semester = null } = {}) {
+  return isSubjectAvailableForGrade(subject, gradeLevel) && isSubjectAvailableForSemester(subject, semester);
+}
+
+const SEMESTER_INIT_KEY = 'subject_semesters_init_v1';
+const SEMESTER_2_ONLY_SUBJECTS = new Set([
+  'community project',
+  'interdisciplinary learning (math+design)',
+  'interdisciplinary',
+]);
+
+let semesterDefaultsReady = false;
+let semesterInitPromise = null;
+
+/**
+ * One-time idempotent initializer:
+ * 1. Safely ensures `availableSemesters` column exists in `subjects`.
+ * 2. Sets `availableSemesters = [2]` once on existing Community Project & Interdisciplinary subjects
+ *    without overwriting any future manual edits by Admin/Coordinator.
+ */
+export async function ensureSubjectSemesterDefaults(prisma) {
+  if (semesterDefaultsReady) return;
+  if (semesterInitPromise) return semesterInitPromise;
+
+  semesterInitPromise = (async () => {
+    try {
+      const cols = await prisma.$queryRaw`
+        SELECT COLUMN_NAME
+        FROM INFORMATION_SCHEMA.COLUMNS
+        WHERE TABLE_SCHEMA = DATABASE()
+          AND TABLE_NAME = 'subjects'
+          AND COLUMN_NAME = 'availableSemesters'
+      `;
+      if (!Array.isArray(cols) || cols.length === 0) {
+        await prisma.$executeRawUnsafe('ALTER TABLE `subjects` ADD COLUMN `availableSemesters` JSON NULL');
+      }
+
+      const flag = await prisma.appSetting.findUnique({ where: { key: SEMESTER_INIT_KEY } });
+      if (!flag) {
+        const rows = await prisma.$queryRaw`SELECT id, name, shortName, availableSemesters FROM subjects`;
+        for (const sub of rows) {
+          const nameNorm = (sub.name || '').trim().toLowerCase();
+          const shortNorm = (sub.shortName || '').trim().toLowerCase();
+          const isTarget = SEMESTER_2_ONLY_SUBJECTS.has(nameNorm) || SEMESTER_2_ONLY_SUBJECTS.has(shortNorm);
+          if (isTarget && parseJsonIntArray(sub.availableSemesters) == null) {
+            const semJson = JSON.stringify([2]);
+            await prisma.$executeRaw`UPDATE subjects SET availableSemesters = CAST(${semJson} AS JSON) WHERE id = ${sub.id}`;
+          }
+        }
+        await prisma.appSetting.upsert({
+          where: { key: SEMESTER_INIT_KEY },
+          update: { value: { initialized: true, updatedAt: new Date().toISOString() } },
+          create: { key: SEMESTER_INIT_KEY, value: { initialized: true, updatedAt: new Date().toISOString() } },
+        });
+      }
+      semesterDefaultsReady = true;
+    } catch (err) {
+      console.warn('[ensureSubjectSemesterDefaults]', err.message);
+    } finally {
+      semesterInitPromise = null;
+    }
+  })();
+
+  return semesterInitPromise;
+}
+
+/**
+ * Fetches subjects with `availableSemesters` guaranteed to be hydrated,
+ * even if `@prisma/client` has not been regenerated yet after pull.
+ */
+export async function findSubjectsWithSemesters(prisma, findManyArgs = {}) {
+  await ensureSubjectSemesterDefaults(prisma);
+  const subjects = await prisma.subject.findMany(findManyArgs);
+  if (subjects.length === 0 || 'availableSemesters' in subjects[0]) {
+    return subjects.map(s => ({
+      ...s,
+      availableSemesters: parseJsonIntArray(s.availableSemesters),
+    }));
+  }
+
+  const semRows = await prisma.$queryRaw`SELECT id, availableSemesters FROM subjects`;
+  const semMap = new Map(semRows.map(r => [Number(r.id), parseJsonIntArray(r.availableSemesters)]));
+  return subjects.map(s => ({
+    ...s,
+    availableSemesters: semMap.get(Number(s.id)) ?? null,
+  }));
+}
+
+export async function persistSubjectAvailableSemesters(prisma, subjectId, availableSemesters) {
+  const parsed = parseJsonIntArray(availableSemesters);
+  if (!parsed) {
+    await prisma.$executeRaw`UPDATE subjects SET availableSemesters = NULL WHERE id = ${Number(subjectId)}`;
+    return null;
+  }
+  const semJson = JSON.stringify(parsed);
+  await prisma.$executeRaw`UPDATE subjects SET availableSemesters = CAST(${semJson} AS JSON) WHERE id = ${Number(subjectId)}`;
+  return parsed;
+}

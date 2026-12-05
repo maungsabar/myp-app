@@ -23,6 +23,7 @@ export default function Grades() {
     students, subjects, grades, classes, academicYears, activeYear,
     calculateGrade, calculateGradeDynamic, getLocalGrade, getScaledBoundaries,
     upsertGrade, updateGrade, getSemesterLabel, currentUser,
+    isSubjectAvailable, isSubjectAvailableForSemester,
   } = useApp();
 
   const [selectedGrade, setSelectedGrade] = useState('');
@@ -31,8 +32,8 @@ export default function Grades() {
   const [localEdits, setLocalEdits] = useState({});
   const [saveState, setSaveState] = useState('idle'); // idle | saving | saved | error
   const [myAssignments, setMyAssignments] = useState([]);
-  // Semua kelas yang diajar guru ini (fetch sekali saat mount, null = belum selesai fetch)
-  const [myAllAssignedClasses, setMyAllAssignedClasses] = useState(null);
+  // Semua assignment guru ini (fetch sekali saat mount, null = admin/coordinator)
+  const [myRawAllAssignments, setMyRawAllAssignments] = useState(null);
 
   // ─── Auto-select Grade & Kelas from URL query param (?kelas=7A) ───
   // This is set when a teacher clicks a class submenu in the sidebar.
@@ -56,17 +57,16 @@ export default function Grades() {
   // Fetch SEMUA assignment guru ini sekali saat mount — untuk filter dropdown Grade & Kelas
   useEffect(() => {
     if (!isTeacherRole || !currentUser?.name) {
-      setMyAllAssignedClasses(null); // null = admin/coordinator, tampilkan semua
+      setMyRawAllAssignments(null); // null = admin/coordinator, tampilkan semua
       return;
     }
     api.getTeachingAssignments()
       .then(data => {
         const mine = data.filter(a => a.teacher?.name === currentUser.name);
-        const uniqueClasses = [...new Set(mine.map(a => a.className))];
-        setMyAllAssignedClasses(uniqueClasses);
+        setMyRawAllAssignments(mine);
       })
-      .catch(() => setMyAllAssignedClasses([]));
-  }, [isTeacherRole, currentUser?.name]); // eslint-disable-line react-hooks/exhaustive-deps
+      .catch(() => setMyRawAllAssignments([]));
+  }, [isTeacherRole, currentUser?.name, activeYear?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!selectedClass || !isTeacherRole) {
@@ -85,6 +85,16 @@ export default function Grades() {
   const selectedSemester = activeYear?.activeSemester || 2;
 
   const selectedYearObj = academicYears.find(y => y.year === selectedYear) || activeYear;
+
+  // Kelas yang diajar guru pada semester aktif
+  const myAllAssignedClasses = useMemo(() => {
+    if (myRawAllAssignments === null) return null;
+    const valid = myRawAllAssignments.filter(a => {
+      const sub = subjects.find(s => s.id === a.subjectId) || a.subject;
+      return isSubjectAvailableForSemester(sub, selectedSemester);
+    });
+    return [...new Set(valid.map(a => a.className))];
+  }, [myRawAllAssignments, subjects, selectedSemester, isSubjectAvailableForSemester]);
 
   // Grade levels yang tersedia di dropdown:
   // - Admin/coordinator (myAllAssignedClasses === null): semua grade dari database
@@ -107,11 +117,13 @@ export default function Grades() {
     return list.sort((a, b) => a.name.localeCompare(b.name));
   }, [classes, selectedGrade, myAllAssignedClasses]);
 
-  // Subjects available for the selected grade, filtered by teaching assignment for teachers
+  // Subjects available for the selected grade AND active semester, filtered by teaching assignment for teachers
   const filteredSubjects = useMemo(() => {
-    if (!selectedGrade) return subjects;
+    if (!selectedGrade) {
+      return subjects.filter(s => isSubjectAvailableForSemester(s, selectedSemester));
+    }
     const g = Number(selectedGrade);
-    let list = subjects.filter(s => !s.availableGrades || s.availableGrades.includes(g));
+    let list = subjects.filter(s => isSubjectAvailable(s, { gradeLevel: g, semester: selectedSemester }));
     // Subject and homeroom teachers only see their assigned subjects
     if (isTeacherRole && selectedClass && myAssignments.length > 0) {
       const assignedSubjectIds = myAssignments.map(a => a.subjectId);
@@ -120,7 +132,15 @@ export default function Grades() {
       list = []; // No assignments = no subjects to show
     }
     return list;
-  }, [subjects, selectedGrade, currentUser, selectedClass, myAssignments]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [subjects, selectedGrade, selectedSemester, isTeacherRole, selectedClass, myAssignments, isSubjectAvailable, isSubjectAvailableForSemester]);
+
+  // Reset selectedSubjectId jika mapel tidak tersedia di semester/grade terpilih
+  useEffect(() => {
+    if (selectedSubjectId && !filteredSubjects.some(s => s.id === selectedSubjectId)) {
+      setSelectedSubjectId(null);
+      setLocalEdits({});
+    }
+  }, [filteredSubjects, selectedSubjectId]);
 
   // Auto-select first class and subject when grade changes
   const handleGradeChange = (grade) => {

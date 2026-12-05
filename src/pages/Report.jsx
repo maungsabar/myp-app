@@ -767,7 +767,7 @@ export default function Report() {
     schoolProfile, activeYear, criteriaDescriptors,
     calculateGrade, calculateGradeDynamic, getLocalGrade, getScaledBoundaries,
     learnerProfiles, ibProfileLogo, getGradeLevelKey, getSemesterLabel, currentUser,
-    getReportPrintDate, printSettings, coverLetter,
+    getReportPrintDate, printSettings, coverLetter, isSubjectAvailable,
   } = useApp();
 
   const [selectedGrade, setSelectedGrade] = useState('');
@@ -864,19 +864,15 @@ export default function Report() {
     return null;
   }, [printingStudent, selectedGrade]);
 
-  // Filter subjects applicable to student's grade level based on availableGrades
+  // Filter subjects applicable to student's grade level AND active semester
   const applicableSubjects = useMemo(() => {
-    if (!studentGradeLevel) return subjects;
-    return subjects.filter(sub => {
-      if (!sub.availableGrades) return true;
-      let av = sub.availableGrades;
-      if (typeof av === 'string') {
-        try { av = JSON.parse(av); } catch { return true; }
-      }
-      if (!Array.isArray(av) || av.length === 0) return true;
-      return av.some(g => Number(g) === studentGradeLevel);
-    });
-  }, [subjects, studentGradeLevel]);
+    return subjects.filter(sub =>
+      isSubjectAvailable(sub, {
+        gradeLevel: studentGradeLevel,
+        semester: activeSemester,
+      })
+    );
+  }, [subjects, studentGradeLevel, activeSemester, isSubjectAvailable]);
 
   // Gather subject grades for printing student (only for subjects available in student's grade)
   const subjectGrades = useMemo(() => {

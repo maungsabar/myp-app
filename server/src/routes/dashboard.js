@@ -1,6 +1,12 @@
 import { Router } from 'express';
 import { prisma } from '../db.js';
-import { calculateGradeDynamic, getCriteriaCount, getCriteriaKeys } from '../utils/gradeHelpers.js';
+import {
+  calculateGradeDynamic,
+  getCriteriaCount,
+  getCriteriaKeys,
+  isSubjectAvailableForSemester,
+  findSubjectsWithSemesters,
+} from '../utils/gradeHelpers.js';
 
 const router = Router();
 
@@ -10,7 +16,6 @@ router.get('/stats', async (req, res) => {
     const [
       studentCount,
       teacherCount,
-      subjectCount,
       classCount,
       alumniCount,
       grades,
@@ -20,14 +25,18 @@ router.get('/stats', async (req, res) => {
     ] = await Promise.all([
       prisma.student.count({ where: { status: 'active' } }),
       prisma.teacher.count(),
-      prisma.subject.count(),
       prisma.class.count(),
       prisma.alumni.count(),
       prisma.grade.findMany({ include: { subject: true } }),
-      prisma.subject.findMany(),
+      findSubjectsWithSemesters(prisma),
       prisma.student.findMany(),
       prisma.academicYear.findFirst({ where: { isActive: true } }),
     ]);
+
+    const activeSemester = activeYear?.activeSemester || null;
+    const activeSubjects = activeSemester
+      ? subjects.filter(s => isSubjectAvailableForSemester(s, activeSemester))
+      : subjects;
 
     // Compute average MYP grade
     let avgGrade = 0;
@@ -47,12 +56,12 @@ router.get('/stats', async (req, res) => {
     res.json({
       students: studentCount,
       teachers: teacherCount,
-      subjects: subjectCount,
+      subjects: activeSubjects.length,
       classes: classCount,
       alumni: alumniCount,
       avgGrade: Number(avgGrade),
       activeYear: activeYear?.year || null,
-      activeSemester: activeYear?.activeSemester || null,
+      activeSemester,
     });
   } catch (err) {
     res.status(500).json({ error: err.message });

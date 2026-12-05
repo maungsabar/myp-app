@@ -64,12 +64,13 @@ model Class {
 }
 
 model Subject {
-  id              Int    @id @default(autoincrement())
-  name            String @db.VarChar(255)
-  category        String @db.VarChar(100)
-  shortName       String @db.VarChar(100)
-  criteriaConfig  Json?
-  availableGrades Json?
+  id                 Int    @id @default(autoincrement())
+  name               String @db.VarChar(255)
+  category           String @db.VarChar(100)
+  shortName          String @db.VarChar(100)
+  criteriaConfig     Json?
+  availableGrades    Json?
+  availableSemesters Json?
 
   grades              Grade[]
   criteriaDescriptors CriteriaDescriptor[]

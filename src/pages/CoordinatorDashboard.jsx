@@ -1,6 +1,7 @@
+import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
-import { getCriteriaKeys, getCriteriaCount } from '../data/dummyData';
+import { getCriteriaKeys, getCriteriaCount, isSubjectAvailableForSemester } from '../data/dummyData';
 import {
   GraduationCap, Users, BookOpen, BarChart3,
   CalendarDays, ClipboardList, Star,
@@ -11,6 +12,12 @@ export default function CoordinatorDashboard() {
   const { students, teachers, subjects, grades, alumni, classes, schoolProfile, activeYear, calculateGradeDynamic, getSemesterLabel } = useApp();
 
   const activeStudents = students.filter(s => s.status === 'active');
+  const activeSubjects = useMemo(
+    () => (activeYear?.activeSemester
+      ? subjects.filter(s => isSubjectAvailableForSemester(s, activeYear.activeSemester))
+      : subjects),
+    [subjects, activeYear?.activeSemester]
+  );
 
   const avgGrade = (() => {
     if (grades.length === 0) return 0;
@@ -43,7 +50,7 @@ export default function CoordinatorDashboard() {
     },
     {
       label: 'Total Mapel',
-      value: subjects.length,
+      value: activeSubjects.length,
       icon: BookOpen,
       color: 'border-l-emerald-500',
       iconBg: 'bg-emerald-50 text-emerald-500',

@@ -1,29 +1,55 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useApp } from '../context/AppContext';
-import { getCriteriaKeys, getCriteriaCount, ACHIEVEMENT_LEVELS } from '../data/dummyData';
-import { BookOpen, Save, CheckCircle2, ChevronRight, GraduationCap } from 'lucide-react';
-
-function isSubjectAvailableForGrade(subject, gradeLevel) {
-  if (!subject?.availableGrades || subject.availableGrades.length === 0) return true;
-  const gl = typeof gradeLevel === 'string' ? parseInt(gradeLevel) : gradeLevel;
-  return subject.availableGrades.includes(gl);
-}
+import {
+  getCriteriaKeys,
+  getCriteriaCount,
+  ACHIEVEMENT_LEVELS,
+  isSubjectAvailableForGrade,
+  isSubjectAvailableForSemester,
+} from '../data/dummyData';
+import { BookOpen, Save, CheckCircle2, ChevronRight, GraduationCap, ChevronDown } from 'lucide-react';
 
 // Default empty levels structure
 const emptyLevels = () => ({ "0": [], "1-2": [], "3-4": [], "5-6": [], "7-8": [] });
 
 export default function Descriptors() {
-  const { subjects, criteriaDescriptors, setCriteriaDescriptors, saveCriteriaDescriptors, GRADE_LEVELS } = useApp();
+  const {
+    subjects,
+    criteriaDescriptors,
+    setCriteriaDescriptors,
+    saveCriteriaDescriptors,
+    GRADE_LEVELS,
+    academicYears,
+    selectedAcademicYearId,
+    activeYear,
+  } = useApp();
+
+  const selectedYearObj = useMemo(
+    () => academicYears.find(y => y.id === selectedAcademicYearId) || activeYear || null,
+    [academicYears, selectedAcademicYearId, activeYear]
+  );
+  const currentSemester = selectedYearObj?.activeSemester || 1;
+
+  const [semesterFilter, setSemesterFilter] = useState(String(currentSemester));
   const [selectedSubjectId, setSelectedSubjectId] = useState(null);
   const [selectedGradeLevel, setSelectedGradeLevel] = useState(GRADE_LEVELS[0]?.key || '7');
   const [localDescriptors, setLocalDescriptors] = useState(null);
   const [saveMsg, setSaveMsg] = useState('');
 
   useEffect(() => {
-    if (subjects.length > 0 && !selectedSubjectId) {
-      setSelectedSubjectId(subjects[0].id);
+    setSemesterFilter(String(currentSemester));
+  }, [currentSemester]);
+
+  const visibleSubjects = useMemo(() => {
+    if (semesterFilter === 'all') return subjects;
+    return subjects.filter(s => isSubjectAvailableForSemester(s, Number(semesterFilter)));
+  }, [subjects, semesterFilter]);
+
+  useEffect(() => {
+    if (visibleSubjects.length > 0 && !visibleSubjects.some(s => s.id === selectedSubjectId)) {
+      setSelectedSubjectId(visibleSubjects[0].id);
     }
-  }, [subjects, selectedSubjectId]);
+  }, [visibleSubjects, selectedSubjectId]);
 
   const selectedSubject = subjects.find(s => s.id === selectedSubjectId);
   const criteriaCount = getCriteriaCount(selectedSubject, parseInt(selectedGradeLevel));
@@ -152,11 +178,24 @@ export default function Descriptors() {
         {/* Left panel: Subject list */}
         <div className="lg:col-span-4 xl:col-span-3">
           <div className="bg-white rounded-xl border border-warm-200 shadow-sm overflow-hidden">
-            <div className="px-4 py-3 border-b border-warm-200">
-              <h3 className="text-sm font-semibold text-gray-500 uppercase tracking-wider">Mata Pelajaran</h3>
+            <div className="px-4 py-3 border-b border-warm-200 flex items-center justify-between gap-2">
+              <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Mata Pelajaran</h3>
+              <div className="relative">
+                <select
+                  value={semesterFilter}
+                  onChange={e => setSemesterFilter(e.target.value)}
+                  className="px-2 py-1 pr-6 text-[11px] font-medium text-gray-600 bg-warm-50 border border-warm-200 rounded-md focus:outline-none focus:ring-1 focus:ring-primary-400 appearance-none"
+                  title="Filter semester"
+                >
+                  <option value="1">Sem 1 (Ganjil)</option>
+                  <option value="2">Sem 2 (Genap)</option>
+                  <option value="all">Semua Sem</option>
+                </select>
+                <ChevronDown size={11} className="absolute right-1.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
+              </div>
             </div>
             <div className="divide-y divide-warm-100 max-h-[600px] overflow-y-auto">
-              {subjects.map(subject => (
+              {visibleSubjects.map(subject => (
                 <button
                   key={subject.id}
                   onClick={() => setSelectedSubjectId(subject.id)}

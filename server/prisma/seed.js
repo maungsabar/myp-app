@@ -45,8 +45,8 @@ const subjects = [
   { name: "Arts: Visual/Performing", category: "Arts", shortName: "Arts" },
   { name: "Physical and Health Education", category: "Physical and Health Education", shortName: "PHE", criteriaConfig: { default: 4, 7: 3 } },
   { name: "Design", category: "Design", shortName: "Design" },
-  { name: "Community Project", category: "Community Project", shortName: "Community Project", availableGrades: [9], criteriaConfig: { default: 4 } },
-  { name: "Interdisciplinary Learning (Math+Design)", category: "Mathematics", shortName: "Interdisciplinary", availableGrades: [7], criteriaConfig: { default: 3 } },
+  { name: "Community Project", category: "Community Project", shortName: "Community Project", availableGrades: [9], availableSemesters: [2], criteriaConfig: { default: 4 } },
+  { name: "Interdisciplinary Learning (Math+Design)", category: "Mathematics", shortName: "Interdisciplinary", availableGrades: [7], availableSemesters: [2], criteriaConfig: { default: 3 } },
 ];
 
 const academicYears = [

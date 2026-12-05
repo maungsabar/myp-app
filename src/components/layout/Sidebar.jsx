@@ -182,25 +182,33 @@ function NavItem({ item, onNavigate }) {
 }
 
 export default function Sidebar({ isOpen, onClose }) {
-  const { schoolProfile, currentUser } = useApp();
-  const [myTeacherClasses, setMyTeacherClasses] = useState([]);
+  const { schoolProfile, currentUser, subjects, activeYear, isSubjectAvailableForSemester } = useApp();
+  const [myRawAssignments, setMyRawAssignments] = useState([]);
 
-  // For subject/homeroom teachers: fetch their assigned classes to build dynamic submenus
+  // For subject/homeroom teachers: fetch their teaching assignments
   useEffect(() => {
     const isTeacher = currentUser?.role === 'subject' || currentUser?.role === 'homeroom';
     if (!isTeacher || !currentUser?.name) {
-      setMyTeacherClasses([]);
+      setMyRawAssignments([]);
       return;
     }
     api.getTeachingAssignments()
       .then(data => {
         const mine = data.filter(a => a.teacher?.name === currentUser.name);
-        // Unique, sorted class names this teacher is assigned to
-        const uniqueClasses = [...new Set(mine.map(a => a.className))].sort();
-        setMyTeacherClasses(uniqueClasses);
+        setMyRawAssignments(mine);
       })
-      .catch(() => setMyTeacherClasses([]));
-  }, [currentUser?.role, currentUser?.name]);
+      .catch(() => setMyRawAssignments([]));
+  }, [currentUser?.role, currentUser?.name, activeYear?.id]);
+
+  // Filter assigned classes to subjects available in the active semester
+  const myTeacherClasses = useMemo(() => {
+    const activeSem = activeYear?.activeSemester || 1;
+    const valid = myRawAssignments.filter(a => {
+      const sub = subjects.find(s => s.id === a.subjectId) || a.subject;
+      return isSubjectAvailableForSemester(sub, activeSem);
+    });
+    return [...new Set(valid.map(a => a.className))].sort();
+  }, [myRawAssignments, subjects, activeYear?.activeSemester, isSubjectAvailableForSemester]);
 
   // Inject class submenus under "Input Nilai" only for teachers with assignments
   // Admin / coordinator remain completely unchanged

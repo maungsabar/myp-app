@@ -1,10 +1,17 @@
-import { useState } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useApp } from '../context/AppContext';
-import { ALL_CRITERIA, CRITERIA_GRADE_LEVELS, getCriteriaCount } from '../data/dummyData';
+import {
+  ALL_CRITERIA,
+  CRITERIA_GRADE_LEVELS,
+  ALL_SEMESTERS,
+  getCriteriaCount,
+  parseJsonIntArray,
+  isSubjectAvailableForSemester,
+} from '../data/dummyData';
 import DataTable from '../components/shared/DataTable';
 import Modal from '../components/shared/Modal';
 import ConfirmDialog from '../components/shared/ConfirmDialog';
-import { BookOpen, Plus } from 'lucide-react';
+import { Plus, ChevronDown } from 'lucide-react';
 
 const CATEGORIES = [
   'Language and Literature',
@@ -18,26 +25,78 @@ const CATEGORIES = [
   'Community Project',
 ];
 
+const SEMESTER_LABELS = {
+  1: 'Semester 1 (Ganjil)',
+  2: 'Semester 2 (Genap)',
+};
+
 const defaultConfig = { 7: 4, 8: 4, 9: 4 };
 const allGrades = [7, 8, 9];
-const emptyForm = { name: '', category: CATEGORIES[0], shortName: '', criteriaConfig: { ...defaultConfig }, availableGrades: [...allGrades] };
+const allSemesters = [...ALL_SEMESTERS];
+const emptyForm = {
+  name: '',
+  category: CATEGORIES[0],
+  shortName: '',
+  criteriaConfig: { ...defaultConfig },
+  availableGrades: [...allGrades],
+  availableSemesters: [...allSemesters],
+};
 
 export default function Subjects() {
-  const { subjects, addSubject, updateSubject, deleteSubject, showToast } = useApp();
+  const {
+    subjects,
+    addSubject,
+    updateSubject,
+    deleteSubject,
+    academicYears,
+    selectedAcademicYearId,
+    activeYear,
+    showToast,
+  } = useApp();
+
+  const selectedYearObj = useMemo(
+    () => academicYears.find(y => y.id === selectedAcademicYearId) || activeYear || null,
+    [academicYears, selectedAcademicYearId, activeYear]
+  );
+  const currentSemester = selectedYearObj?.activeSemester || 1;
+
+  const [semesterFilter, setSemesterFilter] = useState(String(currentSemester));
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState(null);
-  const [form, setForm] = useState({ ...emptyForm, criteriaConfig: { ...defaultConfig }, availableGrades: [...allGrades] });
+  const [form, setForm] = useState({
+    ...emptyForm,
+    criteriaConfig: { ...defaultConfig },
+    availableGrades: [...allGrades],
+    availableSemesters: [...allSemesters],
+  });
   const [deleteConfirm, setDeleteConfirm] = useState(null);
+
+  // Ikuti perubahan semester aktif saat tahun pelajaran / semester aktif berganti
+  useEffect(() => {
+    setSemesterFilter(String(currentSemester));
+  }, [currentSemester]);
+
+  const filteredSubjects = useMemo(() => {
+    if (semesterFilter === 'all') return subjects;
+    return subjects.filter(s => isSubjectAvailableForSemester(s, Number(semesterFilter)));
+  }, [subjects, semesterFilter]);
 
   const openAdd = () => {
     setEditingId(null);
-    setForm({ ...emptyForm, criteriaConfig: { ...defaultConfig }, availableGrades: [...allGrades] });
+    setForm({
+      ...emptyForm,
+      criteriaConfig: { ...defaultConfig },
+      availableGrades: [...allGrades],
+      availableSemesters: [...allSemesters],
+    });
     setModalOpen(true);
   };
 
   const openEdit = (row) => {
     setEditingId(row.id);
     const cc = row.criteriaConfig || {};
+    const parsedGrades = parseJsonIntArray(row.availableGrades);
+    const parsedSemesters = parseJsonIntArray(row.availableSemesters);
     setForm({
       name: row.name || '',
       category: row.category || CATEGORIES[0],
@@ -47,7 +106,8 @@ export default function Subjects() {
         8: cc[8] ?? cc.default ?? row.criteriaCount ?? 4,
         9: cc[9] ?? cc.default ?? row.criteriaCount ?? 4,
       },
-      availableGrades: row.availableGrades ? [...row.availableGrades] : [...allGrades],
+      availableGrades: parsedGrades ? [...parsedGrades] : [...allGrades],
+      availableSemesters: parsedSemesters ? [...parsedSemesters] : [...allSemesters],
     });
     setModalOpen(true);
   };
@@ -69,10 +129,14 @@ export default function Subjects() {
           return cfg;
         })();
 
-    const payload = { name: form.name, category: form.category, shortName: form.shortName, criteriaConfig: config };
-    // Only store availableGrades if not all grades (default = all)
-    if (form.availableGrades.length < 3) payload.availableGrades = form.availableGrades;
-    else payload.availableGrades = null;
+    const payload = {
+      name: form.name,
+      category: form.category,
+      shortName: form.shortName,
+      criteriaConfig: config,
+      availableGrades: form.availableGrades.length < allGrades.length ? form.availableGrades : null,
+      availableSemesters: form.availableSemesters.length < allSemesters.length ? form.availableSemesters : null,
+    };
 
     try {
       if (editingId) {
@@ -112,6 +176,41 @@ export default function Subjects() {
     { key: 'category', label: 'Kategori MYP', render: (val) => categoryBadge(val) },
     { key: 'shortName', label: 'Nama Singkat' },
     {
+      key: 'availableSemesters',
+      label: 'Tingkat & Semester',
+      sortable: false,
+      render: (_val, row) => {
+        const grades = parseJsonIntArray(row.availableGrades);
+        const semesters = parseJsonIntArray(row.availableSemesters);
+        const gradeLabel = grades && grades.length < allGrades.length
+          ? grades.map(g => `G${g}`).join(', ')
+          : 'Semua Kelas';
+        const isLimitedSem = semesters && semesters.length < allSemesters.length;
+        const semLabel = isLimitedSem
+          ? semesters.map(s => (s === 1 ? 'Sem 1 (Ganjil)' : 'Sem 2 (Genap)')).join(', ')
+          : 'Sem 1 & 2';
+
+        return (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className={`inline-flex items-center px-2 py-0.5 text-[11px] font-medium rounded-md ${
+              grades && grades.length < allGrades.length
+                ? 'bg-amber-50 text-amber-700'
+                : 'bg-gray-100 text-gray-600'
+            }`}>
+              {gradeLabel}
+            </span>
+            <span className={`inline-flex items-center px-2 py-0.5 text-[11px] font-medium rounded-md ${
+              isLimitedSem
+                ? 'bg-teal-50 text-teal-700 ring-1 ring-teal-200/70'
+                : 'bg-primary-50 text-primary-700'
+            }`}>
+              {semLabel}
+            </span>
+          </div>
+        );
+      },
+    },
+    {
       key: 'id', label: 'Kriteria',
       render: (_val, row) => {
         const counts = CRITERIA_GRADE_LEVELS.map(g => getCriteriaCount(row, g));
@@ -146,9 +245,24 @@ export default function Subjects() {
       <DataTable
         title="Mata Pelajaran MYP"
         columns={columns}
-        data={subjects}
+        data={filteredSubjects}
         onEdit={openEdit}
         onDelete={(row) => setDeleteConfirm(row)}
+        filters={
+          <div className="relative">
+            <select
+              value={semesterFilter}
+              onChange={e => setSemesterFilter(e.target.value)}
+              className="px-3 py-1.5 pr-8 text-xs font-medium text-gray-700 bg-white border border-warm-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-400 appearance-none"
+              title="Filter berdasarkan semester"
+            >
+              <option value="1">Semester 1 (Ganjil){currentSemester === 1 ? ' · Aktif' : ''}</option>
+              <option value="2">Semester 2 (Genap){currentSemester === 2 ? ' · Aktif' : ''}</option>
+              <option value="all">Semua Semester</option>
+            </select>
+            <ChevronDown size={13} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
+          </div>
+        }
         actions={
           <button onClick={openAdd} className="px-4 py-2 text-sm font-medium text-white bg-primary-600 hover:bg-primary-700 rounded-lg transition-all duration-200 flex items-center gap-2">
             <Plus size={16} /> Tambah Mapel
@@ -199,9 +313,42 @@ export default function Subjects() {
                 );
               })}
             </div>
-            {form.availableGrades.length < 3 && (
+            {form.availableGrades.length < allGrades.length && (
               <p className="mt-1.5 text-[11px] text-amber-600 font-medium">
                 Mapel ini hanya tersedia di kelas: {form.availableGrades.map(g => `Grade ${g}`).join(', ')}
+              </p>
+            )}
+          </div>
+          <div>
+            <label className={labelCls}>Tersedia di Semester</label>
+            <div className="flex gap-2">
+              {allSemesters.map(sem => {
+                const isActive = form.availableSemesters.includes(sem);
+                return (
+                  <button
+                    key={sem}
+                    type="button"
+                    onClick={() => {
+                      setForm(f => {
+                        const has = f.availableSemesters.includes(sem);
+                        const next = has ? f.availableSemesters.filter(x => x !== sem) : [...f.availableSemesters, sem].sort();
+                        return { ...f, availableSemesters: next.length > 0 ? next : f.availableSemesters };
+                      });
+                    }}
+                    className={`flex-1 py-2 text-sm font-semibold rounded-lg border-2 transition-all duration-200 ${
+                      isActive
+                        ? 'border-primary-500 bg-primary-50 text-primary-700'
+                        : 'border-warm-200 bg-white text-gray-400 hover:border-warm-300 line-through'
+                    }`}
+                  >
+                    {SEMESTER_LABELS[sem]}
+                  </button>
+                );
+              })}
+            </div>
+            {form.availableSemesters.length < allSemesters.length && (
+              <p className="mt-1.5 text-[11px] text-teal-600 font-medium">
+                Mapel ini hanya tersedia di: {form.availableSemesters.map(s => SEMESTER_LABELS[s]).join(', ')}
               </p>
             )}
           </div>

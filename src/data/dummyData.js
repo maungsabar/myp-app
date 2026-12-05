@@ -29,6 +29,40 @@ export function getCriteriaKeys(count = 4) {
 
 // All individual grade levels for criteria configuration
 export const CRITERIA_GRADE_LEVELS = [7, 8, 9];
+export const ALL_SEMESTERS = [1, 2];
+
+export function parseJsonIntArray(raw) {
+  if (raw == null) return null;
+  let arr = raw;
+  if (typeof arr === 'string') {
+    try { arr = JSON.parse(arr); } catch { return null; }
+  }
+  if (!Array.isArray(arr) || arr.length === 0) return null;
+  const nums = arr.map(Number).filter(n => !Number.isNaN(n));
+  return nums.length > 0 ? nums : null;
+}
+
+export function isSubjectAvailableForGrade(subject, gradeLevel) {
+  if (!subject || gradeLevel == null || gradeLevel === '') return true;
+  const g = Number(gradeLevel);
+  if (Number.isNaN(g)) return true;
+  const grades = parseJsonIntArray(subject.availableGrades);
+  if (!grades) return true;
+  return grades.includes(g);
+}
+
+export function isSubjectAvailableForSemester(subject, semester) {
+  if (!subject || semester == null || semester === '') return true;
+  const s = Number(semester);
+  if (Number.isNaN(s)) return true;
+  const semesters = parseJsonIntArray(subject.availableSemesters);
+  if (!semesters) return true;
+  return semesters.includes(s);
+}
+
+export function isSubjectAvailable(subject, { gradeLevel = null, semester = null } = {}) {
+  return isSubjectAvailableForGrade(subject, gradeLevel) && isSubjectAvailableForSemester(subject, semester);
+}
 
 // Resolve criteria count for a specific subject at a specific grade level
 export function getCriteriaCount(subject, gradeLevel) {
@@ -110,8 +144,8 @@ export const subjects = [
   { id: 6, name: "Arts: Visual/Performing", category: "Arts", shortName: "Arts" },
   { id: 7, name: "Physical and Health Education", category: "Physical and Health Education", shortName: "PHE", criteriaConfig: { default: 4, 7: 3 } },
   { id: 8, name: "Design", category: "Design", shortName: "Design" },
-  { id: 9, name: "Community Project", category: "Community Project", shortName: "Community Project", availableGrades: [9], criteriaConfig: { default: 4 } },
-  { id: 10, name: "Interdisciplinary Learning (Math+Design)", category: "Mathematics", shortName: "Interdisciplinary", availableGrades: [7], criteriaConfig: { default: 3 } },
+  { id: 9, name: "Community Project", category: "Community Project", shortName: "Community Project", availableGrades: [9], availableSemesters: [2], criteriaConfig: { default: 4 } },
+  { id: 10, name: "Interdisciplinary Learning (Math+Design)", category: "Mathematics", shortName: "Interdisciplinary", availableGrades: [7], availableSemesters: [2], criteriaConfig: { default: 3 } },
 ];
 
 // Grade levels for descriptor grouping (individual grades)
