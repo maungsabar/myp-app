@@ -61,6 +61,7 @@ const api = {
   bulkImportStudents: (students, academicYearId) =>
     request('/students/bulk', { method: 'POST', body: JSON.stringify({ students, ...(academicYearId ? { academicYearId } : {}) }) }),
   promoteStudents: (data) => request('/students/promote', { method: 'POST', body: JSON.stringify(data) }),
+  transferStudents: (data) => request('/students/transfer', { method: 'POST', body: JSON.stringify(data) }),
 
   // ─── Teachers ──────────────────────────────────────────────────────
   getTeachers: (params) => {

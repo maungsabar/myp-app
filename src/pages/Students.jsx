@@ -4,7 +4,23 @@ import DataTable from '../components/shared/DataTable';
 import Modal from '../components/shared/Modal';
 import ConfirmDialog from '../components/shared/ConfirmDialog';
 import ImportModal from '../components/shared/ImportModal';
-import { UserPlus, FileDown, Trash2, ChevronDown, RotateCcw, Filter } from 'lucide-react';
+import {
+  buildStudentExportMeta,
+  exportStudentsToExcel,
+  exportStudentsToPdf,
+  printStudentsData,
+} from '../utils/studentExporter';
+import {
+  UserPlus,
+  FileDown,
+  Trash2,
+  ChevronDown,
+  RotateCcw,
+  Filter,
+  FileSpreadsheet,
+  FileText,
+  Printer,
+} from 'lucide-react';
 
 const DEFAULT_GRADES = [7, 8, 9];
 
@@ -13,10 +29,27 @@ const emptyForm = {
 };
 
 export default function Students() {
-  const { students, addStudent, updateStudent, deleteStudent, bulkDeleteStudents, showToast, classes, selectedAcademicYearId } = useApp();
+  const {
+    students,
+    addStudent,
+    updateStudent,
+    deleteStudent,
+    bulkDeleteStudents,
+    showToast,
+    classes,
+    selectedAcademicYearId,
+    academicYears,
+    activeYear,
+    schoolProfile,
+  } = useApp();
 
   const [filterGrade, setFilterGrade] = useState('');
   const [filterClass, setFilterClass] = useState('');
+
+  const selectedYearObj = useMemo(
+    () => academicYears.find(y => y.id === selectedAcademicYearId) || activeYear || null,
+    [academicYears, selectedAcademicYearId, activeYear]
+  );
 
   // Kelas pada tahun pelajaran terpilih/aktif, diurutkan berdasarkan level lalu nama
   const yearClasses = useMemo(() => {
@@ -75,6 +108,55 @@ export default function Students() {
     setFilterGrade('');
     setFilterClass('');
     setSelectedIds(new Set());
+  };
+
+  const getExportMeta = () =>
+    buildStudentExportMeta({
+      students: filteredStudents,
+      filterGrade,
+      filterClass,
+      academicYear: selectedYearObj?.year || '',
+      schoolProfile,
+    });
+
+  const handleDownloadExcel = () => {
+    if (filteredStudents.length === 0) {
+      showToast('error', 'Tidak ada data siswa untuk diunduh.');
+      return;
+    }
+    try {
+      const meta = getExportMeta();
+      exportStudentsToExcel(meta);
+      showToast('success', `File Excel (${meta.filterLabel} — ${meta.totalCount} siswa) berhasil diunduh.`);
+    } catch (err) {
+      showToast('error', `Gagal mengunduh Excel: ${err.message}`);
+    }
+  };
+
+  const handleDownloadPdf = () => {
+    if (filteredStudents.length === 0) {
+      showToast('error', 'Tidak ada data siswa untuk diunduh.');
+      return;
+    }
+    try {
+      const meta = getExportMeta();
+      exportStudentsToPdf(meta);
+      showToast('success', `File PDF (${meta.filterLabel} — ${meta.totalCount} siswa) berhasil diunduh.`);
+    } catch (err) {
+      showToast('error', `Gagal mengunduh PDF: ${err.message}`);
+    }
+  };
+
+  const handlePrint = () => {
+    if (filteredStudents.length === 0) {
+      showToast('error', 'Tidak ada data siswa untuk dicetak.');
+      return;
+    }
+    try {
+      printStudentsData(getExportMeta());
+    } catch (err) {
+      showToast('error', `Gagal mencetak data siswa: ${err.message}`);
+    }
   };
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState(null);
@@ -239,8 +321,8 @@ export default function Students() {
             </div>
           </div>
 
-          {/* Info & Reset Filter */}
-          <div className="flex items-center gap-2 sm:ml-auto pb-0.5">
+          {/* Info, Reset Filter, & Export Actions (Excel, PDF, Print) */}
+          <div className="flex flex-wrap items-center gap-2 lg:ml-auto pb-0.5">
             <span className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-warm-100 text-gray-600">
               <Filter size={12} className="text-primary-600" />
               {filteredStudents.length} siswa ditampilkan
@@ -256,6 +338,41 @@ export default function Students() {
                 Reset
               </button>
             )}
+
+            <div className="hidden sm:block w-px h-6 bg-warm-200 mx-0.5" />
+
+            <div className="inline-flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={handleDownloadExcel}
+                disabled={filteredStudents.length === 0}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                title={`Download Excel (${filterClass ? `Kelas ${filterClass}` : filterGrade ? `Grade ${filterGrade}` : 'Semua Siswa'})`}
+              >
+                <FileSpreadsheet size={14} />
+                Excel
+              </button>
+              <button
+                type="button"
+                onClick={handleDownloadPdf}
+                disabled={filteredStudents.length === 0}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                title={`Download PDF (${filterClass ? `Kelas ${filterClass}` : filterGrade ? `Grade ${filterGrade}` : 'Semua Siswa'})`}
+              >
+                <FileText size={14} />
+                PDF
+              </button>
+              <button
+                type="button"
+                onClick={handlePrint}
+                disabled={filteredStudents.length === 0}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-primary-700 bg-primary-50 hover:bg-primary-100 border border-primary-200 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                title={`Print Data Siswa (${filterClass ? `Kelas ${filterClass}` : filterGrade ? `Grade ${filterGrade}` : 'Semua Siswa'})`}
+              >
+                <Printer size={14} />
+                Print
+              </button>
+            </div>
           </div>
         </div>
       </div>

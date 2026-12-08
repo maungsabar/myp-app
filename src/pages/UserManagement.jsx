@@ -71,14 +71,17 @@ export default function UserManagement() {
   };
 
   const handleResetPassword = async (user) => {
+    if (!user?.id) return;
     try {
       const updated = await api.resetPassword(user.id);
-      setUsers(prev => prev.map(u => u.id === user.id ? { ...u, ...updated } : u));
+      setUsers(prev => prev.map(u => (u.id === user.id ? { ...u, ...updated } : u)));
+      setShowPasswords(prev => ({ ...prev, [user.id]: false }));
       showToast('success', `Password "${user.name}" berhasil direset ke default.`);
     } catch (err) {
       showToast('error', `Gagal mereset password: ${err.message}`);
+    } finally {
+      setResetConfirm(null);
     }
-    setResetConfirm(null);
   };
 
   const togglePasswordVisibility = (userId) => {

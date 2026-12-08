@@ -652,7 +652,7 @@ export function AppProvider({ children }) {
       // School Profile
       schoolProfile, setSchoolProfile: saveSchoolProfile,
       // Users
-      users, addUser, updateUser, deleteUser, bulkDeleteUsers,
+      users, setUsers, addUser, updateUser, deleteUser, bulkDeleteUsers,
       // Alumni
       alumni, setAlumni, addAlumni,
       // Classes

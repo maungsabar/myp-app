@@ -473,6 +473,116 @@ router.post('/promote', async (req, res) => {
   }
 });
 
+// POST /api/students/transfer — transactional class transfer within a single academic year
+router.post('/transfer', async (req, res) => {
+  try {
+    const {
+      studentIds,
+      academicYearId,
+      sourceClassName,
+      targetClassName,
+    } = req.body;
+
+    if (!Array.isArray(studentIds) || studentIds.length === 0) {
+      return res.status(400).json({ error: 'Pilih minimal satu siswa untuk dipindahkan.' });
+    }
+
+    const numericIds = [...new Set(studentIds.map(Number).filter(n => !Number.isNaN(n)))];
+    if (numericIds.length === 0) {
+      return res.status(400).json({ error: 'Daftar ID siswa tidak valid.' });
+    }
+
+    const cleanTargetClass = typeof targetClassName === 'string' ? targetClassName.trim() : '';
+    const cleanSourceClass = typeof sourceClassName === 'string' ? sourceClassName.trim() : '';
+
+    if (!cleanTargetClass) {
+      return res.status(400).json({ error: 'Kelas tujuan wajib dipilih.' });
+    }
+
+    if (cleanSourceClass && cleanSourceClass === cleanTargetClass) {
+      return res.status(400).json({ error: 'Kelas tujuan tidak boleh sama dengan kelas asal.' });
+    }
+
+    const activeYear = await prisma.academicYear.findFirst({ where: { isActive: true } });
+    const targetYearId = academicYearId ? Number(academicYearId) : (activeYear?.id || null);
+
+    if (!targetYearId || Number.isNaN(targetYearId)) {
+      return res.status(400).json({ error: 'Tahun pelajaran tidak ditemukan.' });
+    }
+
+    const yearObj = await prisma.academicYear.findUnique({ where: { id: targetYearId } });
+    if (!yearObj) {
+      return res.status(404).json({ error: 'Tahun pelajaran yang dipilih tidak valid.' });
+    }
+
+    const targetClassObj = await prisma.class.findFirst({
+      where: {
+        name: cleanTargetClass,
+        OR: [{ academicYearId: targetYearId }, { academicYearId: null }],
+      },
+    });
+    if (!targetClassObj) {
+      return res.status(400).json({
+        error: `Kelas tujuan "${cleanTargetClass}" tidak ditemukan pada tahun pelajaran ${yearObj.year}.`,
+      });
+    }
+
+    const result = await prisma.$transaction(async (tx) => {
+      const targetStudents = await tx.student.findMany({
+        where: { id: { in: numericIds } },
+        include: {
+          academicYears: {
+            where: { academicYearId: targetYearId },
+          },
+        },
+      });
+
+      if (targetStudents.length === 0) {
+        throw new Error('Siswa yang dipilih tidak ditemukan.');
+      }
+
+      for (const s of targetStudents) {
+        const currentReg = s.academicYears?.[0];
+        await tx.studentAcademicYear.upsert({
+          where: {
+            studentId_academicYearId: {
+              studentId: s.id,
+              academicYearId: targetYearId,
+            },
+          },
+          update: {
+            className: cleanTargetClass,
+          },
+          create: {
+            studentId: s.id,
+            academicYearId: targetYearId,
+            className: cleanTargetClass,
+            status: currentReg?.status || s.status || 'active',
+          },
+        });
+      }
+
+      // Sinkronkan Student.class hanya apabila tahun pelajaran yang diubah adalah tahun aktif
+      if (!activeYear || activeYear.id === targetYearId) {
+        await tx.student.updateMany({
+          where: { id: { in: targetStudents.map(s => s.id) } },
+          data: { class: cleanTargetClass },
+        });
+      }
+
+      return {
+        count: targetStudents.length,
+        targetClassName: cleanTargetClass,
+        academicYear: yearObj.year,
+      };
+    });
+
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // PUT /api/students/:id
 router.put('/:id', async (req, res) => {
   try {

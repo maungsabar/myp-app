@@ -8,6 +8,7 @@ import TeacherDashboard from './pages/TeacherDashboard';
 import StudentDashboard from './pages/StudentDashboard';
 import Students from './pages/Students';
 import PromoteClass from './pages/PromoteClass';
+import TransferClass from './pages/TransferClass';
 import Alumni from './pages/Alumni';
 import Teachers from './pages/Teachers';
 import TeachingAssignments from './pages/TeachingAssignments';
@@ -49,6 +50,7 @@ function App() {
             <Route path="/profil" element={<ProtectedRoute allowedRoles={['/profil']}><Profile /></ProtectedRoute>} />
             <Route path="/master/siswa" element={<ProtectedRoute allowedRoles={['/', '/master/siswa']}><Students /></ProtectedRoute>} />
             <Route path="/master/siswa/naik-kelas" element={<ProtectedRoute allowedRoles={['/', '/master/siswa']}><PromoteClass /></ProtectedRoute>} />
+            <Route path="/master/siswa/pindah-kelas" element={<ProtectedRoute allowedRoles={['/', '/master/siswa']}><TransferClass /></ProtectedRoute>} />
             <Route path="/master/siswa/alumni" element={<ProtectedRoute allowedRoles={['/', '/master/siswa']}><Alumni /></ProtectedRoute>} />
             <Route path="/master/guru" element={<ProtectedRoute allowedRoles={['/', '/master/guru']}><Teachers /></ProtectedRoute>} />
             <Route path="/master/guru/mengajar" element={<ProtectedRoute allowedRoles={['/', '/master/guru']}><TeachingAssignments /></ProtectedRoute>} />

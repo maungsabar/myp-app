@@ -6,7 +6,7 @@ import {
   LayoutDashboard, Users, GraduationCap, BookOpen, FileText,
   ClipboardList, UserCheck, Printer, Settings, ChevronDown,
   School, Calendar, UserCog, Landmark, FileSpreadsheet,
-  UserPlus, Archive, ScrollText, X, Layers, Award, BookOpenCheck, BarChart3,
+  UserPlus, ArrowLeftRight, Archive, ScrollText, X, Layers, Award, BookOpenCheck, BarChart3,
   HardDrive
 } from 'lucide-react';
 
@@ -23,6 +23,7 @@ const navGroups = [
         children: [
           { to: '/master/siswa', label: 'Data Siswa', icon: ClipboardList },
           { to: '/master/siswa/naik-kelas', label: 'Naik Kelas', icon: UserPlus },
+          { to: '/master/siswa/pindah-kelas', label: 'Pindah Kelas', icon: ArrowLeftRight },
           { to: '/master/siswa/alumni', label: 'Alumni', icon: Archive },
         ]
       },
