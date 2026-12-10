@@ -766,6 +766,7 @@ export default function Report() {
     students, teachers, subjects, grades, attendances, homeroomComments, classes,
     schoolProfile, activeYear, criteriaDescriptors,
     calculateGrade, calculateGradeDynamic, getLocalGrade, getScaledBoundaries,
+    gradeBoundaries: defaultGradeBoundaries,
     learnerProfiles, ibProfileLogo, getGradeLevelKey, getSemesterLabel, currentUser,
     getReportPrintDate, printSettings, coverLetter, isSubjectAvailable,
   } = useApp();
@@ -775,13 +776,17 @@ export default function Report() {
   const [printingStudentId, setPrintingStudentId] = useState(null);
   const [autoDownload, setAutoDownload] = useState(false);
   const [myHomeroomClass, setMyHomeroomClass] = useState(null);
-  const [gradeBoundaries, setGradeBoundaries] = useState([]);
+  const [gradeBoundaries, setGradeBoundaries] = useState(() => defaultGradeBoundaries || []);
 
-  // Fetch grade boundaries from API
+  // Fetch grade boundaries from API (fallback to defaultGradeBoundaries if empty/error)
   useEffect(() => {
     api.getGradeBoundaries()
-      .then(data => setGradeBoundaries(data))
-      .catch(() => { });
+      .then(data => {
+        if (Array.isArray(data) && data.length > 0) {
+          setGradeBoundaries(data);
+        }
+      })
+      .catch(() => {});
   }, []);
 
   const activeYearStr = activeYear?.year || '2025/2026';

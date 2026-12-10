@@ -96,7 +96,7 @@ app.use('/api/learner-profiles', authenticate, authorize('admin', 'coordinator',
 app.use('/api/settings', authenticate, authorize('admin', 'coordinator', 'homeroom', 'subject', 'student'), settingsRouter);
 app.use('/api/dashboard', authenticate, dashboardRouter);
 app.use('/api/teaching-assignments', authenticate, authorize('admin', 'coordinator', 'homeroom', 'subject'), teachingAssignmentsRouter);
-app.use('/api/grade-boundaries', authenticate, authorize('admin', 'coordinator', 'student'), gradeBoundariesRouter);
+app.use('/api/grade-boundaries', authenticate, authorize('admin', 'coordinator', 'homeroom', 'student'), gradeBoundariesRouter);
 app.use('/api/grade-progress', authenticate, authorize('admin', 'coordinator', 'homeroom'), gradeProgressRouter);
 app.use('/api/backup', authenticate, authorize('admin'), backupRouter);
 

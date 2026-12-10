@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { prisma } from '../db.js';
+import { authorize } from '../middleware/auth.js';
 
 const router = Router();
 
@@ -15,9 +16,9 @@ router.get('/', async (req, res) => {
   }
 });
 
-// PUT /api/grade-boundaries — replace all boundaries
+// PUT /api/grade-boundaries — replace all boundaries (admin & coordinator only)
 // Body: array of { grade, min, max, label }
-router.put('/', async (req, res) => {
+router.put('/', authorize('admin', 'coordinator'), async (req, res) => {
   try {
     const boundaries = req.body;
     if (!Array.isArray(boundaries)) {
